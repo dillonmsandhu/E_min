@@ -25,7 +25,7 @@ ALGO=${2:?Must pass ALGO as $2}
 OUT_ROOT=${OUT_ROOT:-"results/pipeline"}
 
 resolve_python() {
-    if [ "$SUITE" = "mjx_locomotion" ]; then
+    if [[ "$SUITE" == mjx* ]]; then
         if [ -x "$REPO_ROOT/.venv_mjx/bin/python" ]; then
             echo "$REPO_ROOT/.venv_mjx/bin/python"
             return
@@ -54,6 +54,7 @@ EXTRA_ARGS=()
 [ -n "${STAGE1_MASTER_SEED:-}" ] && EXTRA_ARGS+=(--master_seed "$STAGE1_MASTER_SEED")
 [ -n "${ACTOR_LR:-}" ] && EXTRA_ARGS+=(--actor_lr "$ACTOR_LR")
 [ -n "${GAE_LAMBDA:-}" ] && EXTRA_ARGS+=(--gae_lambda "$GAE_LAMBDA")
+[ -n "${NORMALIZE_REW:-}" ] && EXTRA_ARGS+=(--normalize_rew "$NORMALIZE_REW")
 [ -n "${TOTAL_TIMESTEPS:-}" ] && [ "$TOTAL_TIMESTEPS" != "auto" ] && EXTRA_ARGS+=(--total_timesteps "$TOTAL_TIMESTEPS")
 [ -n "${CRITIC_LRS:-}" ] && EXTRA_ARGS+=(--critic_lrs $CRITIC_LRS)
 [ -n "${CRITIC_EPOCHS:-}" ] && EXTRA_ARGS+=(--critic_epochs $CRITIC_EPOCHS)

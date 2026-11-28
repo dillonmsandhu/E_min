@@ -25,7 +25,7 @@ OUT_ROOT=${OUT_ROOT:-"results/pipeline"}
 CONFIGS_DIR=${CONFIGS_DIR:-"configs/tuned"}
 
 resolve_python() {
-    if [ "$SUITE" = "mjx_locomotion" ]; then
+    if [[ "$SUITE" == mjx* ]]; then
         if [ -x "$REPO_ROOT/.venv_mjx/bin/python" ]; then
             echo "$REPO_ROOT/.venv_mjx/bin/python"
             return
@@ -56,6 +56,7 @@ EXTRA_ARGS=()
 [ -n "${STAGE2_MASTER_SEED:-}" ] && EXTRA_ARGS+=(--master_seed "$STAGE2_MASTER_SEED")
 [ -n "${ACTOR_LR:-}" ] && EXTRA_ARGS+=(--actor_lr "$ACTOR_LR")
 [ -n "${GAE_LAMBDA:-}" ] && EXTRA_ARGS+=(--gae_lambda "$GAE_LAMBDA")
+[ -n "${NORMALIZE_REW:-}" ] && EXTRA_ARGS+=(--normalize_rew "$NORMALIZE_REW")
 [ -n "${TOTAL_TIMESTEPS:-}" ] && [ "$TOTAL_TIMESTEPS" != "auto" ] && EXTRA_ARGS+=(--total_timesteps "$TOTAL_TIMESTEPS")
 [ -n "${LAMBDAS:-}" ] && EXTRA_ARGS+=(--lambdas $LAMBDAS)
 [ "${NO_PER_LAMBDA:-0}" = "1" ] && EXTRA_ARGS+=(--no_per_lambda)

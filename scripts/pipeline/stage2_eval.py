@@ -66,6 +66,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--no_per_lambda", action="store_true", help="Skip per-λ evaluation runs")
     p.add_argument("--actor_lr", type=float, default=None)
     p.add_argument("--gae_lambda", type=float, default=None)
+    p.add_argument("--normalize_rew", type=str, default=None, choices=["true", "false"])
     p.add_argument("--total_timesteps", type=int, default=None)
     p.add_argument("--n_seeds", type=int, default=None)
     p.add_argument("--seed_chunk_size", type=int, default=None)
@@ -110,6 +111,8 @@ def main() -> None:
         overrides["actor_lr"] = float(args.actor_lr)
     if args.gae_lambda is not None:
         overrides["gae_lambda"] = float(args.gae_lambda)
+    if args.normalize_rew is not None:
+        overrides["normalize_rew"] = args.normalize_rew.lower() == "true"
 
     for env in envs:
         env_ts = int(get_ts_fn(env, args.total_timesteps))

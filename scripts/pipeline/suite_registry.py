@@ -154,6 +154,29 @@ SUITES: dict[str, SuiteSpec] = {
         stage2_seeds=6,
         stage2_seed_chunk=3,
     ),
+    "mjx_dmc_diag": SuiteSpec(
+        name="mjx_dmc_diag",
+        title="MJX DM-Control Diagnostic (HopperStand & FingerSpin)",
+        tune_envs=(
+            "HopperStand",
+            "FingerSpin",
+        ),
+        eval_envs=(
+            "HopperStand",
+            "FingerSpin",
+        ),
+        is_brax_style=True,
+        uses_mjx_dynamic_cache=True,
+        critic_lrs=(3e-4, 1e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=3e-4,
+        gae_lambda=0.8,
+        stage1_seeds=3,
+        stage2_seeds=6,
+        stage2_seed_chunk=3,
+    ),
     "octax": SuiteSpec(
         name="octax",
         title="Octax V-PPO (Held-Out Global Config)",
@@ -334,9 +357,52 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
                 actor_epochs=overrides.get("actor_epochs", 4),
                 aux_vf_coef=overrides.get("aux_vf_coef", spec.aux_vf_coef),
             )
+            if overrides.get("normalize_rew") is not None:
+                cfg["NETWORK_CONFIG"]["NORMALIZE_REW"] = bool(overrides["normalize_rew"])
             return enforce_parity(cfg, vf_coef=spec.vf_coef)
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
+
+    if suite_name == "mjx_dmc_diag":
+        from mjx_rl.algos.ppo import make_train as make_ppo_train
+        from mjx_rl.core.mjx_config import get_dmc_brax_parity_config
+
+        def get_dmc_ts(env_name: str, fallback: int | None = None) -> int:
+            if fallback is not None:
+                return int(fallback)
+            return int(get_dmc_brax_parity_config(env_name)["TOTAL_TIMESTEPS"])
+
+        def build_cfg(env_name: str, spec: SuiteSpec, overrides: dict[str, Any]) -> dict[str, Any]:
+            cfg = get_dmc_brax_parity_config(env_name, impl=overrides.get("impl", "jax"))
+            actor_lr = float(overrides.get("actor_lr", spec.actor_lr))
+            gae_lambda = float(overrides.get("gae_lambda", spec.gae_lambda))
+            num_envs = int(overrides.get("num_envs", 512))
+            num_steps = int(overrides.get("num_steps", 128))
+            minibatch_size = int(overrides.get("minibatch_size", 2048))
+            actor_epochs = int(overrides.get("actor_epochs", 4))
+            cfg["ACTOR_LR"] = actor_lr
+            cfg["CRITIC_LR"] = actor_lr
+            cfg["GAE_LAMBDA"] = gae_lambda
+            cfg["ACTOR_GAE_LAMBDA"] = gae_lambda
+            cfg["NUM_ENVS"] = num_envs
+            cfg["NUM_STEPS"] = num_steps
+            cfg["MINIBATCH_SIZE"] = minibatch_size
+            cfg["ACTOR_MINIBATCH_SIZE"] = minibatch_size
+            cfg["CRITIC_MINIBATCH_SIZE"] = minibatch_size
+            cfg["ACTOR_EPOCHS"] = actor_epochs
+            cfg["CRITIC_EPOCHS"] = actor_epochs
+            cfg["AUX_VF_COEF"] = float(overrides.get("aux_vf_coef", spec.aux_vf_coef))
+            cfg["LOG_CONTRACTION_DIAGNOSTICS"] = True
+            net_cfg = copy.deepcopy(cfg["NETWORK_CONFIG"])
+            net_cfg["LR"] = actor_lr
+            net_cfg["NUM_EPOCHS"] = actor_epochs
+            net_cfg["MINIBATCH_SIZE"] = minibatch_size
+            if overrides.get("normalize_rew") is not None:
+                net_cfg["NORMALIZE_REW"] = bool(overrides["normalize_rew"])
+            cfg["NETWORK_CONFIG"] = net_cfg
+            return enforce_parity(cfg, vf_coef=spec.vf_coef)
+
+        return make_ppo_train, build_cfg, get_dmc_ts
 
     if suite_name == "octax":
         from octax_rl.algos.ppo import make_train as make_ppo_train

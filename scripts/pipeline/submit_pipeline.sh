@@ -41,7 +41,7 @@ LOG_DIR="slurm/${DATE}/pipeline_${SUITE}"
 mkdir -p "$LOG_DIR"
 
 # Resolve Python interpreter for suite
-if [ "$SUITE" = "mjx_locomotion" ]; then
+if [[ "$SUITE" == mjx* ]]; then
     if [ -x "$REPO_ROOT/.venv_mjx/bin/python" ]; then
         PYTHON="$REPO_ROOT/.venv_mjx/bin/python"
     elif [ -f "/home/users/ds541/.pyenv/versions/mjx/bin/python" ]; then
@@ -96,6 +96,11 @@ case "$SUITE" in
         TIME_S2=${TIME_S2:-"08:00:00"}
         MEM_GPU=${MEM_GPU:-"32G"}
         ;;
+    mjx_dmc_diag)
+        TIME_S1=${TIME_S1:-"10:00:00"}
+        TIME_S2=${TIME_S2:-"05:00:00"}
+        MEM_GPU=${MEM_GPU:-"24G"}
+        ;;
     *)
         TIME_S1=${TIME_S1:-"10:00:00"}
         TIME_S2=${TIME_S2:-"06:00:00"}
@@ -133,7 +138,7 @@ run_sbatch() {
 }
 
 # Pre-download mujoco_menagerie once on MJX to avoid parallel clone races
-if [ "$SUITE" = "mjx_locomotion" ] && [ "$DRY_RUN" = "0" ]; then
+if [[ "$SUITE" == mjx* ]] && [ "$DRY_RUN" = "0" ]; then
     "$PYTHON" -c "from mujoco_playground._src.mjx_env import ensure_menagerie_exists; ensure_menagerie_exists()"
 fi
 
