@@ -43,6 +43,10 @@ config = {
     "AUX_STOP_GRAD_TORSO": False,
     "SPLIT_AUX_OPTIMIZER": True,
     "LAYER_NORM": False,
+    "ROT_GATE_ENABLED": False,
+    "ROT_GATE_TAU": 0.25,
+    "ROT_GATE_EMA": 0.95,
+    "ROT_OMEGA": 1.0,
     "NETWORK_CONFIG": {
         "LR": 1e-3,
         "LR_END": 1e-5,

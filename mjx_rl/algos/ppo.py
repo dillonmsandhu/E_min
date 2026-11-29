@@ -102,6 +102,7 @@ def static_compile_signature(config: dict) -> tuple:
         bool(net_cfg.get("NORMALIZE_ENV", True)),
         bool(net_cfg.get("NORMALIZE_REW", False)),
         float(net_cfg.get("MAX_GRAD_NORM", 1.0)),
+        bool(config.get("ROT_GATE_ENABLED", False)),
     )
 
 
@@ -423,6 +424,13 @@ def make_train(config, dynamic_hparams: bool = False):
                 diag_aux_vs_v = jnp.asarray(jnp.nan, dtype=jnp.float32)
 
             # 4. CRITIC UPDATE PHASE
+            if bool(config.get("ROT_GATE_ENABLED", False)):
+                rot_tau = float(config["ROT_GATE_TAU"])
+                rot_omega = jnp.maximum(0.0, (diag_r_rot_c - rot_tau) / (diag_r_rot_c + rot_tau))
+            else:
+                rot_omega = jnp.asarray(float(config.get("ROT_OMEGA", 1.0)), dtype=jnp.float32)
+            critic_traced_cfg = {**traced_cfg, "ROT_OMEGA": rot_omega}
+
             def _critic_epoch(critic_state, unused):
                 def _critic_minibatch(train_state, mb):
                     traj_mb = mb
@@ -434,7 +442,7 @@ def make_train(config, dynamic_hparams: bool = False):
                             network,
                             traj_mb,
                             traj_mb.targets,
-                            traced_cfg,
+                            critic_traced_cfg,
                         )
 
                     (_, aux), grads = jax.value_and_grad(_loss_fn, has_aux=True)(
