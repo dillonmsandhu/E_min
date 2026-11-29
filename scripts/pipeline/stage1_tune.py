@@ -95,6 +95,8 @@ def main() -> None:
         env_ts = int(get_ts_fn(env, args.total_timesteps))
         base_cfg = build_cfg_fn(env, spec, overrides)
         base_cfg["TOTAL_TIMESTEPS"] = env_ts
+        # Stage 1 only selects by AUC return; skip JVP/VJP diagnostics here for faster tuning (kept ON in Stage 2)
+        base_cfg["LOG_CONTRACTION_DIAGNOSTICS"] = False
         bs = int(base_cfg["NUM_ENVS"]) * int(base_cfg["NUM_STEPS"])
         compiled_cache: dict = {}
 
