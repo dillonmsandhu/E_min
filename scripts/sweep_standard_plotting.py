@@ -1403,6 +1403,15 @@ def _generate_head_to_head_vs_baseline_suite(
         valid_idx = [i for i, e in enumerate(envs) if m_key in all_runs[e] and (e, m_key) in per_env_best_tags]
         if not valid_idx:
             pct_diff_mat[:, j] = np.nan
+            summary_rows.append({
+                "Algorithm": lbl,
+                f"AUC W/T/L vs {ref_lbl}": "0W / 0T / 0L",
+                f"Strict W/T/L vs {ref_lbl}": "0W / 0T / 0L",
+                f"Final W/T/L vs {ref_lbl}": "0W / 0T / 0L",
+                "IQM (%)": "N/A",
+                "Median (%)": "N/A",
+                "Mean Norm (%)": "N/A",
+            })
             continue
         c_auc_v = np.array([all_runs[envs[i]][m_key][per_env_best_tags[(envs[i], m_key)]]["auc_mean"] for i in valid_idx], dtype=float)
         c_fin_v = np.array([all_runs[envs[i]][m_key][per_env_best_tags[(envs[i], m_key)]]["final_mean"] for i in valid_idx], dtype=float)

@@ -159,21 +159,24 @@ def _diagnose_env(
     return "**Case C — High Rotation Yet E Trails** (inspect learning curves / critic LR)"
 
 
-def _plot_comparison(summary_rows: list[dict[str, Any]], out_pdf: str) -> None:
-    # Filter to λ=0.8 (or λ=0.0 fallback) rows with finite diagnostics
-    lam08 = [r for r in summary_rows if r["slice"] == "lam=0.8"]
-    if len(lam08) < 2:
-        lam08 = [r for r in summary_rows if r["slice"] == "lam=0.0"]
-    if len(lam08) < 2:
-        print(f"[Skip] Not enough comparison rows ({len(lam08)}) for {out_pdf}")
+def _plot_comparison(summary_rows: list[dict[str, Any]], out_pdf: str, target_slice: str | None = None) -> None:
+    if target_slice is not None:
+        subset = [r for r in summary_rows if r["slice"] == target_slice]
+    else:
+        # Prefer lam=0.8 only if it covers BOTH brax and at least one mjx suite; else fall back to lam=0.0
+        lam08 = [r for r in summary_rows if r["slice"] == "lam=0.8"]
+        has_mjx_08 = any("mjx" in r["group"].lower() for r in lam08)
+        subset = lam08 if (len(lam08) >= 2 and has_mjx_08) else [r for r in summary_rows if r["slice"] == "lam=0.0"]
+    if len(subset) < 2:
+        print(f"[Skip] Not enough comparison rows ({len(subset)}) for {out_pdf}")
         return
 
-    labels = [f"{r['group']}\n({r['env']})" for r in lam08]
+    labels = [f"{r['group']}\n({r['env']})" for r in subset]
     x = np.arange(len(labels))
     colors = [
         "#2563EB" if "brax" in r["group"].lower()
         else ("#059669" if "normrew" in r["group"].lower() else "#DC2626")
-        for r in lam08
+        for r in subset
     ]
 
     fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2))
@@ -185,7 +188,7 @@ def _plot_comparison(summary_rows: list[dict[str, Any]], out_pdf: str) -> None:
     ]
 
     for ax, (col, ylabel, hline, hlabel) in zip(axes.flat, panels):
-        vals = [r[col] if np.isfinite(r[col]) else 0.0 for r in lam08]
+        vals = [r[col] if np.isfinite(r[col]) else 0.0 for r in subset]
         ax.bar(x, vals, color=colors, alpha=0.88, edgecolor="black", linewidth=0.6)
         if hline is not None:
             ax.axhline(hline, color="#475569", linestyle="--", linewidth=1.0, label=hlabel)
@@ -195,8 +198,99 @@ def _plot_comparison(summary_rows: list[dict[str, Any]], out_pdf: str) -> None:
         ax.set_ylabel(ylabel, fontsize=9)
         ax.grid(axis="y", linestyle=":", alpha=0.45)
 
-    slice_tag = lam08[0]["slice"]
+    slice_tag = subset[0]["slice"]
     fig.suptitle(f"Brax vs. MJX Diagnostic Comparison ({slice_tag})", fontsize=12, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf}")
+
+
+def _plot_per_env_lr_stage1(out_root: str, out_pdf: str) -> None:
+    """
+    Plots per-environment LR-tuned (gn=1.0) Stage 1 AUC & Final Return comparison
+    for Brax (hopper, halfcheetah, walker2d, ant) vs. MJX (FingerSpin, HopperStand),
+    eliminating 2-env global LR collisions (e.g., E(0) picking lr=1e-3 on HopperStand).
+    """
+    import pickle
+
+    targets = [
+        ("brax", "hopper"),
+        ("brax", "halfcheetah"),
+        ("brax", "walker2d"),
+        ("brax", "ant"),
+        ("mjx_dmc_diag", "FingerSpin"),
+        ("mjx_dmc_diag", "HopperStand"),
+    ]
+    algos = [
+        ("td_0", "TD(0)", "#0891b2"),
+        ("e_0_v_aux", "E(0) (v_aux)", "#059669"),
+        ("td_lambda", "TD(λ≤0.95)", "#2563eb"),
+        ("e_lambda_v_aux", "E(λ≤0.95)", "#7c3aed"),
+    ]
+
+    def _best_per_env(suite: str, env: str, algo: str) -> tuple[float, float, str] | None:
+        p = os.path.join(out_root, suite, "stage1_tune", env, algo, "sweep_metrics_all.pkl")
+        if not os.path.exists(p):
+            return None
+        with open(p, "rb") as f:
+            runs = pickle.load(f).get("runs", {}).get(env, {}).get(algo, {})
+        best = None
+        for tag, r in runs.items():
+            params = r.get("params", {})
+            gn = params.get("MAX_GRAD_NORM")
+            if gn is not None and abs(float(gn) - 1.0) > 1e-6:
+                continue
+            lval = params.get("VALUE_LAMBDA", params.get("E_LAMBDA", 0.0))
+            if lval is not None and float(lval) >= 1.0 - 1e-6:
+                continue
+            if best is None or r["auc_mean"] > best[0]:
+                best = (float(r["auc_mean"]), float(r["final_mean"]), tag)
+        return best
+
+    valid_targets = []
+    data: dict[tuple[str, str, str], tuple[float, float, str]] = {}
+    for suite, env in targets:
+        found_any = False
+        for a_key, _, _ in algos:
+            res = _best_per_env(suite, env, a_key)
+            if res is not None:
+                data[(suite, env, a_key)] = res
+                found_any = True
+        if found_any:
+            valid_targets.append((suite, env))
+
+    if len(valid_targets) < 2:
+        print(f"[Skip] Not enough Stage 1 per-env data for {out_pdf}")
+        return
+
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.6))
+    x = np.arange(len(valid_targets))
+    w = 0.19
+    labels = [f"{s}\n({e})" for s, e in valid_targets]
+
+    for panel_idx, (metric_idx, title) in enumerate([(0, "Normalized AUC (% of TD(λ≤0.95))"), (1, "Normalized Final Return (% of TD(λ≤0.95))")]):
+        ax = axes[panel_idx]
+        ax.axhline(100.0, color="#475569", linestyle="--", linewidth=1.0)
+        for a_i, (a_key, a_lbl, color) in enumerate(algos):
+            vals = []
+            for suite, env in valid_targets:
+                ref = data.get((suite, env, "td_lambda"))
+                cur = data.get((suite, env, a_key))
+                if ref is None or cur is None or abs(ref[metric_idx]) < 1e-8:
+                    vals.append(np.nan)
+                else:
+                    vals.append((1.0 + (cur[metric_idx] - ref[metric_idx]) / abs(ref[metric_idx])) * 100.0)
+            ax.bar(x + (a_i - 1.5) * w, vals, width=w, label=a_lbl, color=color, alpha=0.88, edgecolor="black", linewidth=0.5)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=8, rotation=18, ha="right")
+        ax.set_ylabel(title, fontsize=9)
+        ax.set_title(title, fontsize=10, fontweight="bold")
+        ax.grid(axis="y", linestyle=":", alpha=0.45)
+        if panel_idx == 0:
+            ax.legend(fontsize=8, frameon=True, loc="best")
+
+    fig.suptitle("Brax vs. MJX — Per-Environment Tuned LR (gn=1.0, Bootstrapped λ≤0.95)", fontsize=11.5, fontweight="bold")
     fig.tight_layout()
     fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
     plt.close(fig)
@@ -249,6 +343,8 @@ def main() -> None:
     idx = _index_rows(all_rows)
     # Build per-(source, env, slice) diagnostic comparison rows
     slices = [
+        ("global_e_vs_td", "global", "td_lambda", "e_lambda_v_aux", "global", "rel_auc_vs_td_lambda"),
+        ("global_rot_vs_td", "global", "td_lambda", "e_lambda_rot_gated", "global", "rel_auc_vs_td_lambda"),
         ("lam=0.0", "global", "td_0", "e_0_v_aux", "global", "rel_auc_vs_td0"),
         ("lam=0.4", "per_lambda", "td_lambda", "e_lambda_v_aux", "lam=0.4", "rel_auc_vs_matched_td"),
         ("lam=0.8", "per_lambda", "td_lambda", "e_lambda_v_aux", "lam=0.8", "rel_auc_vs_matched_td"),
@@ -354,7 +450,11 @@ def main() -> None:
         f.write("\n".join(md) + "\n")
     print(f"[Report] Wrote {md_path}")
 
-    _plot_comparison(summary_rows, os.path.join(args.diag_out_dir, "brax_vs_mjx_comparison.pdf"))
+    _plot_comparison(summary_rows, os.path.join(args.diag_out_dir, "brax_vs_mjx_comparison.pdf"), target_slice="global_e_vs_td")
+    _plot_comparison(summary_rows, os.path.join(args.diag_out_dir, "brax_vs_mjx_comparison_rot_gated.pdf"), target_slice="global_rot_vs_td")
+    _plot_comparison(summary_rows, os.path.join(args.diag_out_dir, "brax_vs_mjx_comparison_lam0.pdf"), target_slice="lam=0.0")
+    _plot_comparison(summary_rows, os.path.join(args.diag_out_dir, "brax_vs_mjx_comparison_lam0p8.pdf"), target_slice="lam=0.8")
+    _plot_per_env_lr_stage1(args.out_root, os.path.join(args.diag_out_dir, "brax_vs_mjx_per_env_lr.pdf"))
 
 
 if __name__ == "__main__":
