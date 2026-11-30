@@ -96,6 +96,11 @@ case "$SUITE" in
         TIME_S2=${TIME_S2:-"08:00:00"}
         MEM_GPU=${MEM_GPU:-"32G"}
         ;;
+    mjx_dmc)
+        TIME_S1=${TIME_S1:-"14:00:00"}
+        TIME_S2=${TIME_S2:-"08:00:00"}
+        MEM_GPU=${MEM_GPU:-"24G"}
+        ;;
     mjx_dmc_diag)
         TIME_S1=${TIME_S1:-"10:00:00"}
         TIME_S2=${TIME_S2:-"05:00:00"}

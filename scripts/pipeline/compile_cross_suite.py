@@ -31,6 +31,8 @@ plt.rcParams["ps.fonttype"] = 42
 SUITE_STYLES: dict[str, dict[str, str]] = {
     "brax": {"label": "Brax (γ=0.99)", "color": "#2563EB", "marker": "o"},
     "mjx_locomotion": {"label": "MJX Locomotion (γ=0.97)", "color": "#DC2626", "marker": "s"},
+    "mjx_dmc": {"label": "MJX DMC (γ=0.995)", "color": "#E11D48", "marker": "v"},
+    "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#F43F5E", "marker": "v"},
     "octax": {"label": "Octax (Visual)", "color": "#7C3AED", "marker": "^"},
     "minatar": {"label": "MinAtar (Visual)", "color": "#D97706", "marker": "D"},
     "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#059669", "marker": "P"},
@@ -235,6 +237,33 @@ def main() -> None:
         eval_mode="global",
         title="All-Suite Cross-Benchmark: 1-Step $E(0)$ vs. $\\mathrm{TD}(0)$ by Gradient Aliasing",
         out_pdf=os.path.join(save_dir, "scatter_rho_c_vs_e0_over_td0.pdf"),
+    )
+
+
+    # 3. Global Tuned E(λ) vs TD(λ): r_rot,c and ρ_c scatters
+    _plot_diagnostic_scatter(
+        rows=rows,
+        x_col="diag_r_rot_c_mean",
+        x_label="TD($\\lambda$) Centered Split-Half Rotation Ratio ($r_{\\mathrm{rot},c}$)",
+        y_col="rel_auc_vs_td_lambda",
+        y_label="Relative Performance: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ (1.0 = Parity)",
+        e_method="e_lambda_v_aux",
+        td_method="td_lambda",
+        eval_mode="global",
+        title="All-Suite Global Tuned: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ by Rotation Ratio",
+        out_pdf=os.path.join(save_dir, "scatter_r_rot_vs_elam_over_tdlam.pdf"),
+    )
+    _plot_diagnostic_scatter(
+        rows=rows,
+        x_col="diag_rho_c_mean",
+        x_label="TD($\\lambda$) Centered Gradient Aliasing ($\\rho_c$)",
+        y_col="rel_auc_vs_td_lambda",
+        y_label="Relative Performance: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ (1.0 = Parity)",
+        e_method="e_lambda_v_aux",
+        td_method="td_lambda",
+        eval_mode="global",
+        title="All-Suite Global Tuned: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ by Gradient Aliasing",
+        out_pdf=os.path.join(save_dir, "scatter_rho_c_vs_elam_over_tdlam.pdf"),
     )
 
 

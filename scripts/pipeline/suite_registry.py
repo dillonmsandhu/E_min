@@ -154,6 +154,41 @@ SUITES: dict[str, SuiteSpec] = {
         stage2_seeds=6,
         stage2_seed_chunk=3,
     ),
+    "mjx_dmc": SuiteSpec(
+        name="mjx_dmc",
+        title="MJX DM-Control Suite V-PPO (Held-Out Global Config)",
+        tune_envs=(
+            "CartpoleSwingup",
+            "ReacherHard",
+            "FingerSpin",
+            "BallInCup",
+            "HopperStand",
+            "HopperHop",
+            "WalkerWalk",
+            "CheetahRun",
+        ),
+        eval_envs=(
+            "CartpoleSwingup",
+            "ReacherHard",
+            "FingerSpin",
+            "BallInCup",
+            "HopperStand",
+            "HopperHop",
+            "WalkerWalk",
+            "CheetahRun",
+        ),
+        is_brax_style=True,
+        uses_mjx_dynamic_cache=True,
+        critic_lrs=(3e-4, 1e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=3e-4,
+        gae_lambda=0.8,
+        stage1_seeds=3,
+        stage2_seeds=6,
+        stage2_seed_chunk=3,
+    ),
     "mjx_dmc_diag": SuiteSpec(
         name="mjx_dmc_diag",
         title="MJX DM-Control Diagnostic (HopperStand & FingerSpin)",
@@ -363,7 +398,7 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
 
-    if suite_name == "mjx_dmc_diag":
+    if suite_name in ("mjx_dmc", "mjx_dmc_diag"):
         from mjx_rl.algos.ppo import make_train as make_ppo_train
         from mjx_rl.core.mjx_config import get_dmc_brax_parity_config
 

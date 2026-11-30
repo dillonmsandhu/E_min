@@ -318,6 +318,7 @@ def main() -> None:
 
     sources = [
         ("brax", os.path.join(args.out_root, "brax", "stage2_eval", "data", "cross_suite_summary.csv")),
+        ("mjx_dmc", os.path.join(args.out_root, "mjx_dmc", "stage2_eval", "data", "cross_suite_summary.csv")),
         ("mjx_dmc_diag", os.path.join(args.out_root, "mjx_dmc_diag", "stage2_eval", "data", "cross_suite_summary.csv")),
         ("mjx_dmc_normrew", os.path.join(args.out_root, "mjx_dmc_diag_normrew", "mjx_dmc_diag", "stage2_eval", "data", "cross_suite_summary.csv")),
         ("mjx_locomotion", os.path.join(args.out_root, "mjx_locomotion", "stage2_eval", "data", "cross_suite_summary.csv")),
