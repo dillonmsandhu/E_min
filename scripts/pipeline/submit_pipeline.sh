@@ -76,9 +76,9 @@ case "$SUITE" in
         TIME_S2=${TIME_S2:-"01:00:00"}
         MEM_GPU=${MEM_GPU:-"16G"}
         ;;
-    minatar)
+    minatar|minatar_pooled)
         TIME_S1=${TIME_S1:-"06:00:00"}
-        TIME_S2=${TIME_S2:-"03:00:00"}
+        TIME_S2=${TIME_S2:-"04:00:00"}
         MEM_GPU=${MEM_GPU:-"20G"}
         ;;
     octax)

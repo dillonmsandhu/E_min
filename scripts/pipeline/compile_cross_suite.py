@@ -35,6 +35,8 @@ SUITE_STYLES: dict[str, dict[str, str]] = {
     "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#F43F5E", "marker": "v"},
     "octax": {"label": "Octax (Visual)", "color": "#7C3AED", "marker": "^"},
     "minatar": {"label": "MinAtar (Visual)", "color": "#D97706", "marker": "D"},
+    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#EA580C", "marker": "X"},
+    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#EA580C", "marker": "X"},
     "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#059669", "marker": "P"},
 }
 
@@ -159,6 +161,780 @@ def _plot_diagnostic_scatter(
     print(f"[Plot] Saved {out_pdf} (N={len(pts)}, Spearman ρ={rho:+.3f})")
 
 
+def _iqm(vals: list[float] | np.ndarray) -> float:
+    arr = np.asarray(vals, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return float("nan")
+    if arr.size < 4:
+        return float(np.mean(arr))
+    arr_s = np.sort(arr)
+    q1 = int(np.floor(0.25 * arr_s.size))
+    q3 = int(np.ceil(0.75 * arr_s.size))
+    trimmed = arr_s[q1:q3]
+    return float(np.mean(trimmed)) if trimmed.size > 0 else float(np.mean(arr_s))
+
+
+def _short_env(env: str) -> str:
+    return (
+        env.replace("JoystickFlatTerrain", "")
+        .replace("-MinAtar", "")
+        .replace("-misc", "")
+        .replace("-bsuite", "")
+        .replace("inverted_double_pendulum", "inv_dbl_pend")
+        .replace("inverted_pendulum", "inv_pendulum")
+        .replace("MountainCarContinuous-v0", "MtnCarCont")
+        .replace("MountainCar-v0", "MountainCar")
+        .replace("DiscountingChain", "DiscChain")
+    )
+
+
+def _signed_ratio(val: float, ref: float) -> float:
+    if not (np.isfinite(val) and np.isfinite(ref)) or abs(ref) < 1e-8:
+        return float("nan")
+    return (val / ref) if ref > 0 else (2.0 - val / ref)
+
+
+def _plot_item1_pair(
+    pts: list[tuple[str, str, float]],
+    out_pdf: str,
+    title: str,
+    ratio_label: str,
+    baseline_label: str,
+    y_floor: float = 0.80,
+    y_cap: float = 1.45,
+    x_floor: float = 0.84,
+    x_cap: float = 1.45,
+    suite_legend_labels: dict[str, str] | None = None,
+) -> None:
+    """
+    Generic 2-panel Item 1 plot:
+      - Left: Box-and-whisker + overlaid env points by suite & All Envs (IQM & Median marked)
+      - Right: Sorted horizontal bar chart of every environment colored by suite
+    """
+    if not pts:
+        print(f"[Skip] No finite points for {out_pdf}")
+        return
+
+    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "octax"] if any(p[0] == s for p in pts)]
+    for s in sorted(set(p[0] for p in pts)):
+        if s not in suites_present:
+            suites_present.append(s)
+
+    fig, (ax_box, ax_bar) = plt.subplots(1, 2, figsize=(13.5, 6.2), gridspec_kw={"width_ratios": [1.05, 1.35]})
+
+    # --- Left panel: Box & Whisker by Suite + All Envs ---
+    groups = suites_present + ["ALL"]
+    group_vals: list[list[float]] = []
+    group_labels: list[str] = []
+    group_colors: list[str] = []
+    for g in groups:
+        vals = [p[2] for p in pts] if g == "ALL" else [p[2] for p in pts if p[0] == g]
+        group_vals.append(vals)
+        if g == "ALL":
+            group_labels.append(f"All Envs\n(n={len(vals)})")
+            group_colors.append("#111827")
+        else:
+            st = SUITE_STYLES.get(g, {"label": g, "color": "#4B5563"})
+            short_lbl = st["label"].split(" (")[0]
+            group_labels.append(f"{short_lbl}\n(n={len(vals)})")
+            group_colors.append(st["color"])
+
+    clipped_vals = [[min(max(v, y_floor), y_cap) for v in vs] for vs in group_vals]
+
+    bp = ax_box.boxplot(
+        clipped_vals,
+        positions=np.arange(len(groups)),
+        widths=0.48,
+        patch_artist=True,
+        showfliers=False,
+        medianprops={"color": "#111827", "linewidth": 2.0},
+        whiskerprops={"color": "#475569", "linewidth": 1.2},
+        capprops={"color": "#475569", "linewidth": 1.2},
+    )
+    for patch, col in zip(bp["boxes"], group_colors):
+        patch.set_facecolor(col)
+        patch.set_alpha(0.22)
+        patch.set_edgecolor(col)
+        patch.set_linewidth(1.5)
+
+    rng = np.random.default_rng(0)
+    for i, (g, raw_vs, col) in enumerate(zip(groups, group_vals, group_colors)):
+        jitter = rng.uniform(-0.13, 0.13, size=len(raw_vs))
+        disp_vs = [min(max(v, y_floor), y_cap) for v in raw_vs]
+        ax_box.scatter(
+            i + jitter,
+            disp_vs,
+            color=col,
+            alpha=0.82,
+            s=36,
+            edgecolors="white",
+            linewidths=0.5,
+            zorder=4,
+        )
+        iqm_v = _iqm(raw_vs)
+        med_v = float(np.median(raw_vs))
+        ax_box.scatter([i], [min(max(iqm_v, y_floor), y_cap)], marker="D", s=58, color="#F59E0B", edgecolors="#111827", linewidths=0.9, zorder=5, label="IQM" if i == 0 else None)
+        wins = sum(1 for v in raw_vs if v > 1.005)
+        losses = sum(1 for v in raw_vs if v < 0.995)
+        ax_box.text(
+            i,
+            y_floor + 0.015 * (y_cap - y_floor),
+            f"IQM {(iqm_v-1)*100:+.1f}%\nMed {(med_v-1)*100:+.1f}%\n{wins}W-{losses}L",
+            ha="center",
+            va="bottom",
+            fontsize=7.3,
+            bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "alpha": 0.88, "edgecolor": "#CBD5E1"},
+        )
+        outliers_hi = [v for v in raw_vs if v > y_cap]
+        if outliers_hi:
+            ax_box.annotate(
+                f"↑ {max(outliers_hi):.2f}×",
+                xy=(i, y_cap),
+                xytext=(i, y_cap - 0.07 * (y_cap - y_floor)),
+                ha="center",
+                fontsize=7.5,
+                fontweight="bold",
+                color=col,
+            )
+
+    ax_box.axhline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, label=baseline_label, zorder=2)
+    ax_box.set_xticks(np.arange(len(groups)))
+    ax_box.set_xticklabels(group_labels, fontsize=8.8)
+    ax_box.set_ylim(y_floor, y_cap + 0.05 * (y_cap - y_floor))
+    ax_box.set_ylabel(ratio_label, fontsize=10)
+    ax_box.set_title("Distribution Across Suites (Box & Whisker + IQM)", fontsize=10.5, fontweight="bold")
+    ax_box.grid(axis="y", linestyle=":", alpha=0.45)
+    ax_box.legend(loc="upper left", fontsize=8, frameon=True)
+
+    # --- Right panel: Sorted per-env horizontal bar chart ---
+    pts_sorted = sorted(pts, key=lambda x: x[2])
+    y_pos = np.arange(len(pts_sorted))
+    bar_vals = [min(max(p[2], x_floor), x_cap) - 1.0 for p in pts_sorted]
+    bar_cols = [SUITE_STYLES.get(p[0], {"color": "#4B5563"})["color"] for p in pts_sorted]
+    ax_bar.barh(y_pos, bar_vals, left=1.0, color=bar_cols, alpha=0.85, edgecolor="black", linewidth=0.45, height=0.72)
+    ax_bar.axvline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, zorder=3)
+    ax_bar.set_yticks(y_pos)
+    ax_bar.set_yticklabels([_short_env(p[1]) for p in pts_sorted], fontsize=8)
+    ax_bar.set_xlim(x_floor - 0.08 * (x_cap - x_floor), x_cap + 0.22 * (x_cap - x_floor))
+    ax_bar.set_xlabel(ratio_label, fontsize=10)
+    ax_bar.set_title("Per-Environment Relative Performance (All Suites)", fontsize=10.5, fontweight="bold")
+    ax_bar.grid(axis="x", linestyle=":", alpha=0.45)
+
+    for yi, (s, e, v) in enumerate(pts_sorted):
+        disp_x = min(max(v, x_floor), x_cap)
+        pct = (v - 1.0) * 100.0
+        if v > x_cap:
+            txt = f"{pct:+.0f}% (off-scale)"
+            ax_bar.text(disp_x + 0.014 * (x_cap - x_floor), yi, txt, va="center", ha="left", fontsize=7.2, color="#111827")
+        elif v < x_floor:
+            txt = f"{pct:+.0f}% (off-scale)"
+            ax_bar.text(disp_x + 0.014 * (x_cap - x_floor), yi, txt, va="center", ha="left", fontsize=7.2, fontweight="bold", color="white")
+        else:
+            txt = f"{pct:+.1f}%"
+            ha = "left" if v >= 1.0 else "right"
+            offset = 0.014 * (x_cap - x_floor) if v >= 1.0 else -0.014 * (x_cap - x_floor)
+            ax_bar.text(disp_x + offset, yi, txt, va="center", ha=ha, fontsize=7.2, color="#111827")
+
+    handles = [
+        plt.Rectangle(
+            (0, 0),
+            1,
+            1,
+            facecolor=SUITE_STYLES.get(s, {"color": "#4B5563"})["color"],
+            alpha=0.85,
+            edgecolor="black",
+            linewidth=0.5,
+            label=(suite_legend_labels[s] if suite_legend_labels and s in suite_legend_labels else SUITE_STYLES.get(s, {"label": s})["label"]),
+        )
+        for s in suites_present
+    ]
+    ax_bar.legend(handles=handles, loc="lower right", fontsize=7.8, frameon=True)
+
+    fig.suptitle(title, fontsize=12.5, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf} (N={len(pts)})")
+
+
+def _plot_item1_overall_e_vs_td_lambda(rows: list[dict[str, Any]], out_pdf: str) -> None:
+    pts: list[tuple[str, str, float]] = []
+    e_lams: dict[str, set[float]] = {}
+    td_lams: dict[str, set[float]] = {}
+    for r in rows:
+        if r["eval_mode"] != "global":
+            continue
+        s = r["suite"]
+        lv = _to_float(r.get("lambda_val"))
+        if r["method"] == "e_lambda_v_aux":
+            if np.isfinite(lv):
+                e_lams.setdefault(s, set()).add(round(lv, 4))
+            val = _to_float(r.get("rel_auc_vs_td_lambda"))
+            if np.isfinite(val):
+                pts.append((s, r["env"], val))
+        elif r["method"] == "td_lambda":
+            if np.isfinite(lv):
+                td_lams.setdefault(s, set()).add(round(lv, 4))
+
+    suite_legend_labels: dict[str, str] = {}
+    for s in sorted(set(p[0] for p in pts)):
+        short_name = SUITE_STYLES.get(s, {"label": s})["label"].split(" (")[0]
+        el = sorted(e_lams.get(s, set()))
+        tl = sorted(td_lams.get(s, set()))
+        if len(el) == 1 and len(tl) == 1 and abs(el[0] - tl[0]) < 1e-6:
+            suite_legend_labels[s] = f"{short_name} (λ={el[0]:g})"
+        elif el and tl:
+            e_str = ",".join(f"{v:g}" for v in el)
+            t_str = ",".join(f"{v:g}" for v in tl)
+            suite_legend_labels[s] = f"{short_name} (E: λ={e_str}, TD: λ={t_str})"
+        else:
+            suite_legend_labels[s] = short_name
+
+    _plot_item1_pair(
+        pts=pts,
+        out_pdf=out_pdf,
+        title="Overall Cross-Suite Performance: Tuned $E(\\lambda)$ vs. Tuned $\\mathrm{TD}(\\lambda)$ Baseline",
+        ratio_label="Relative AUC: $E(\\lambda)$ / Tuned $\\mathrm{TD}(\\lambda)$",
+        baseline_label="Tuned TD(λ) Baseline (= 1.0)",
+        y_floor=0.80,
+        y_cap=1.45,
+        x_floor=0.86,
+        x_cap=1.45,
+        suite_legend_labels=suite_legend_labels,
+    )
+
+
+def _plot_item1b_overall_e0_vs_mc(rows: list[dict[str, Any]], out_pdf: str) -> None:
+    mc_lookup = {
+        (r["suite"], r["env"]): _to_float(r.get("auc_mean"))
+        for r in rows
+        if r["eval_mode"] == "global" and r["method"] == "mc"
+    }
+    pts: list[tuple[str, str, float]] = []
+    for r in rows:
+        if r["eval_mode"] != "global" or r["method"] != "e_0_v_aux":
+            continue
+        mc_auc = mc_lookup.get((r["suite"], r["env"]), float("nan"))
+        ratio = _signed_ratio(_to_float(r.get("auc_mean")), mc_auc)
+        if np.isfinite(ratio):
+            pts.append((r["suite"], r["env"], ratio))
+    _plot_item1_pair(
+        pts=pts,
+        out_pdf=out_pdf,
+        title="Overall Cross-Suite Performance: 1-Step $E(0)$ vs. Monte Carlo ($\\lambda = 1.0$) Baseline",
+        ratio_label="Relative AUC: $E(0)$ / MC ($\\lambda = 1.0$)",
+        baseline_label="MC (λ=1.0) Baseline (= 1.0)",
+        y_floor=0.55,
+        y_cap=1.65,
+        x_floor=0.55,
+        x_cap=1.65,
+    )
+
+
+def _plot_item1c_overall_e08_vs_td08(rows: list[dict[str, Any]], out_pdf: str) -> None:
+    pts: list[tuple[str, str, float]] = []
+    for r in rows:
+        if r["eval_mode"] != "per_lambda" or r["method"] != "e_lambda_v_aux" or r.get("tag") != "lam=0.8":
+            continue
+        val = _to_float(r.get("rel_auc_vs_matched_td"))
+        if np.isfinite(val):
+            pts.append((r["suite"], r["env"], val))
+    _plot_item1_pair(
+        pts=pts,
+        out_pdf=out_pdf,
+        title="Matched Intermediate-$\\lambda$ Performance: $E(0.8)$ vs. $\\mathrm{TD}(0.8)$ Baseline",
+        ratio_label="Relative AUC: $E(0.8)$ / $\\mathrm{TD}(0.8)$",
+        baseline_label="TD(0.8) Baseline (= 1.0)",
+        y_floor=0.72,
+        y_cap=1.90,
+        x_floor=0.75,
+        x_cap=1.90,
+    )
+
+
+def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exclude_suites: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled")) -> None:
+    """
+    Item 2: Clean per-λ head-to-head of E(λ) vs. matched TD(λ) ONLY (λ ∈ {0.0, 0.4, 0.8, 0.95}).
+      - Left: All-suite box & whisker + IQM trend curve across λ
+      - Right: Per-suite IQM bars at each λ
+    """
+    rows = [r for r in rows if r["suite"] not in exclude_suites]
+    # Collect (suite, env, lam_label, ratio)
+    lam_order = ["0.0", "0.4", "0.8", "0.95"]
+    by_lam: dict[str, list[tuple[str, str, float]]] = {l: [] for l in lam_order}
+
+    for r in rows:
+        if r["eval_mode"] == "global" and r["method"] == "e_0_v_aux":
+            v = _to_float(r.get("rel_auc_vs_td0"))
+            if np.isfinite(v):
+                by_lam["0.0"].append((r["suite"], r["env"], v))
+        elif r["eval_mode"] == "per_lambda" and r["method"] == "e_lambda_v_aux":
+            tag = r.get("tag", "")
+            for l in ("0.4", "0.8", "0.95"):
+                if tag == f"lam={l}":
+                    v = _to_float(r.get("rel_auc_vs_matched_td"))
+                    if np.isfinite(v):
+                        by_lam[l].append((r["suite"], r["env"], v))
+
+    # Also fill 0.95 from global for suites where per_lambda wasn't run but global selected λ=0.95 (e.g. mjx_dmc_diag)
+    present_095 = {(s, e) for s, e, _ in by_lam["0.95"]}
+    for r in rows:
+        if r["eval_mode"] == "global" and r["method"] == "e_lambda_v_aux":
+            lval = _to_float(r.get("lambda_val"))
+            if np.isfinite(lval) and abs(lval - 0.95) < 1e-3 and (r["suite"], r["env"]) not in present_095:
+                v = _to_float(r.get("rel_auc_vs_td_lambda"))
+                if np.isfinite(v):
+                    by_lam["0.95"].append((r["suite"], r["env"], v))
+
+    if all(len(v) == 0 for v in by_lam.values()):
+        print(f"[Skip] No per-lambda E vs TD rows for {out_pdf}")
+        return
+
+    fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(13.2, 5.4), gridspec_kw={"width_ratios": [1.15, 1.0]})
+
+    # --- Left panel: All-suite box & whisker + IQM trend ---
+    y_cap = 2.05
+    y_floor = 0.65
+    raw_lists = [[p[2] for p in by_lam[l]] for l in lam_order]
+    clip_lists = [[min(max(v, y_floor), y_cap) for v in vs] for vs in raw_lists]
+
+    bp = ax_l.boxplot(
+        clip_lists,
+        positions=np.arange(len(lam_order)),
+        widths=0.45,
+        patch_artist=True,
+        showfliers=False,
+        medianprops={"color": "#111827", "linewidth": 2.0},
+        whiskerprops={"color": "#475569", "linewidth": 1.2},
+        capprops={"color": "#475569", "linewidth": 1.2},
+    )
+    for patch in bp["boxes"]:
+        patch.set_facecolor("#7C3AED")
+        patch.set_alpha(0.22)
+        patch.set_edgecolor("#7C3AED")
+        patch.set_linewidth(1.5)
+
+    rng = np.random.default_rng(1)
+    iqms = []
+    for i, l in enumerate(lam_order):
+        pts_l = by_lam[l]
+        vals_l = [p[2] for p in pts_l]
+        iqm_v = _iqm(vals_l)
+        iqms.append(iqm_v)
+        jitter = rng.uniform(-0.14, 0.14, size=len(pts_l))
+        for j_off, (s, e, v) in zip(jitter, pts_l):
+            col = SUITE_STYLES.get(s, {"color": "#4B5563"})["color"]
+            ax_l.scatter(i + j_off, min(max(v, y_floor), y_cap), color=col, s=34, alpha=0.82, edgecolors="white", linewidths=0.5, zorder=4)
+        wins = sum(1 for v in vals_l if v > 1.005)
+        losses = sum(1 for v in vals_l if v < 0.995)
+        ax_l.text(
+            i,
+            y_floor + 0.02,
+            f"IQM {(iqm_v-1)*100:+.1f}%\n{wins}W-{losses}L (n={len(vals_l)})",
+            ha="center",
+            va="bottom",
+            fontsize=7.6,
+            bbox={"boxstyle": "round,pad=0.2", "facecolor": "white", "alpha": 0.9, "edgecolor": "#CBD5E1"},
+        )
+
+    ax_l.plot(np.arange(len(lam_order)), [min(v, y_cap) for v in iqms], color="#F59E0B", marker="D", markersize=7.5, markeredgecolor="#111827", linewidth=2.0, label="All-Env IQM", zorder=5)
+    ax_l.axhline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, label="Matched TD(λ) Baseline (= 1.0)", zorder=2)
+    ax_l.set_xticks(np.arange(len(lam_order)))
+    ax_l.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.5)
+    ax_l.set_ylim(y_floor, y_cap + 0.06)
+    ax_l.set_ylabel("Relative AUC: $E(\\lambda)$ / Matched $\\mathrm{TD}(\\lambda)$", fontsize=10)
+    ax_l.set_title("All-Suite $E(\\lambda)$ vs. Matched $\\mathrm{TD}(\\lambda)$ Across $\\lambda$", fontsize=10.5, fontweight="bold")
+    ax_l.grid(axis="y", linestyle=":", alpha=0.45)
+    ax_l.legend(loc="upper right", fontsize=8.2, frameon=True)
+
+    # --- Right panel: Per-suite IQM grouped bar chart ---
+    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(p[0] == s for l in lam_order for p in by_lam[l])]
+    n_s = max(len(suites_present), 1)
+    width = 0.72 / n_s
+    x_base = np.arange(len(lam_order))
+
+    for si, s in enumerate(suites_present):
+        st = SUITE_STYLES.get(s, {"label": s, "color": "#4B5563"})
+        offs = (si - (n_s - 1) / 2.0) * width
+        suite_iqms = []
+        for l in lam_order:
+            vs = [p[2] for p in by_lam[l] if p[0] == s]
+            suite_iqms.append(_iqm(vs) if vs else float("nan"))
+        heights = [v - 1.0 if np.isfinite(v) else 0.0 for v in suite_iqms]
+        bars = ax_r.bar(x_base + offs, heights, width=width * 0.92, bottom=1.0, color=st["color"], alpha=0.86, edgecolor="black", linewidth=0.5, label=st["label"])
+        for bx, v in zip(x_base + offs, suite_iqms):
+            if np.isfinite(v):
+                pct = (v - 1.0) * 100.0
+                va = "bottom" if v >= 1.0 else "top"
+                dy = 0.015 if v >= 1.0 else -0.015
+                ax_r.text(bx, v + dy, f"{pct:+.0f}%", ha="center", va=va, fontsize=7.5, fontweight="bold", color="#111827")
+            else:
+                ax_r.text(bx, 1.015, "N/A", ha="center", va="bottom", fontsize=6.8, color="#64748B")
+
+    ax_r.axhline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, zorder=3)
+    ax_r.set_xticks(x_base)
+    ax_r.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.5)
+    ax_r.set_ylabel("Suite IQM: $E(\\lambda)$ / Matched $\\mathrm{TD}(\\lambda)$", fontsize=10)
+    ax_r.set_title("Per-Suite IQM at Each $\\lambda$ ($E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ Only)", fontsize=10.5, fontweight="bold")
+    ax_r.grid(axis="y", linestyle=":", alpha=0.45)
+    ax_r.legend(loc="upper right", fontsize=8, frameon=True)
+
+    fig.suptitle("Matched-$\\lambda$ Comparison: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ Only", fontsize=12.5, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf}")
+
+
+def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, exclude_suites: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled")) -> None:
+    """
+    Item 5: Overall performance of ALL variants normalized to Tuned TD(λ) (= 1.000):
+      - Plot:  item5_all_variants_vs_td_lambda.pdf
+      - MD:    item5_all_variants_vs_td_lambda.md
+      - LaTeX: item5_all_variants_vs_td_lambda.tex
+    """
+    rows = [r for r in rows if r["suite"] not in exclude_suites]
+    method_order = [
+        ("e_lambda_v_aux", "E(λ) (v_aux)", "#7C3AED"),
+        ("e_lambda_rot_gated", "E(λ) (Rot-Gated)", "#059669"),
+        ("bsmc_v_aux", "BSMC (v_aux)", "#D97706"),
+        ("e_0_v_aux", "E(0) (v_aux)", "#0891B2"),
+        ("e_0_rot_gated", "E(0) (Rot-Gated)", "#0D9488"),
+        ("mc", "MC (λ=1.0)", "#64748B"),
+        ("td_lambda", "TD(λ) [Baseline]", "#DC2626"),
+        ("td_0", "TD(0)", "#94A3B8"),
+    ]
+    global_rows = [r for r in rows if r["eval_mode"] == "global"]
+    if not global_rows:
+        return
+
+    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(r["suite"] == s for r in global_rows)]
+    cols = suites_present + ["ALL"]
+
+    stats: dict[tuple[str, str], dict[str, Any]] = {}
+    for m_key, _, _ in method_order:
+        for col in cols:
+            sub = [r for r in global_rows if r["method"] == m_key and (col == "ALL" or r["suite"] == col)]
+            vals = [_to_float(r.get("rel_auc_vs_td_lambda")) for r in sub]
+            vals = [v for v in vals if np.isfinite(v)]
+            stats[(m_key, col)] = {
+                "n": len(vals),
+                "iqm": _iqm(vals),
+                "med": float(np.median(vals)) if vals else float("nan"),
+                "mean": float(np.mean(vals)) if vals else float("nan"),
+                "wins": sum(1 for v in vals if v > 1.005),
+                "losses": sum(1 for v in vals if v < 0.995),
+            }
+
+    # --- 1. Markdown Table ---
+    md_lines = [
+        "# Overall Cross-Suite Performance: All Variants vs. Tuned `TD(λ)` Baseline (`1.000`)",
+        "",
+        "All entries report relative Stage 2 held-out AUC normalized by tuned `TD(λ)` (`1.000` = parity; `> 1.000` beats `TD(λ)`).",
+        "",
+    ]
+    header = "| Method | " + " | ".join(
+        f"{SUITE_STYLES.get(c, {'label': c})['label'].split(' (')[0]} (IQM / Med / W-L)" if c != "ALL" else "All Envs (IQM / Med / Mean / W-L)"
+        for c in cols
+    ) + " |"
+    sep = "| :--- | " + " | ".join([":---:"] * len(cols)) + " |"
+    md_lines += [header, sep]
+
+    def _fmt_cell(st: dict[str, Any], include_mean: bool = False) -> str:
+        if st["n"] == 0 or not np.isfinite(st["iqm"]):
+            return "N/A"
+        if include_mean:
+            return f"**{st['iqm']:.3f}** / {st['med']:.3f} / {st['mean']:.3f} ({st['wins']}W-{st['losses']}L)"
+        return f"**{st['iqm']:.3f}** / {st['med']:.3f} ({st['wins']}W-{st['losses']}L)"
+
+    for m_key, m_lbl, _ in method_order:
+        cells = [_fmt_cell(stats[(m_key, c)], include_mean=(c == "ALL")) for c in cols]
+        md_lines.append(f"| **{m_lbl}** | " + " | ".join(cells) + " |")
+
+    md_path = os.path.join(save_dir, "item5_all_variants_vs_td_lambda.md")
+    with open(md_path, "w") as f:
+        f.write("\n".join(md_lines) + "\n")
+    print(f"[Table] Saved {md_path}")
+
+    # --- 2. LaTeX Booktabs Table ---
+    tex_cols = "l" + "c" * (len(cols) + 1)
+    tex_lines = [
+        "% Auto-generated by scripts/pipeline/compile_cross_suite.py",
+        "\\begin{table}[t]",
+        "\\centering",
+        "\\small",
+        "\\caption{Cross-suite held-out Stage 2 AUC normalized to tuned $\\mathrm{TD}(\\lambda)$ ($1.000$). We report Interquartile Mean (IQM) per suite, and overall IQM / Median / W--L across all environments.}",
+        "\\label{tab:all_variants_vs_td_lambda}",
+        f"\\begin{{tabular}}{{{tex_cols}}}",
+        "\\toprule",
+    ]
+    col_hdrs = [SUITE_STYLES.get(c, {"label": c})["label"].split(" (")[0] for c in suites_present]
+    tex_lines.append("Method & " + " & ".join(f"{h} (IQM)" for h in col_hdrs) + " & All IQM (Med) & W--L \\\\")
+    tex_lines.append("\\midrule")
+
+    # Best IQM per column for bolding (excluding td_lambda tie if higher exists)
+    best_per_col = {
+        c: max((stats[(m, c)]["iqm"] for m, _, _ in method_order if np.isfinite(stats[(m, c)]["iqm"])), default=float("nan"))
+        for c in cols
+    }
+    for m_key, m_lbl, _ in method_order:
+        tex_lbl = m_lbl.replace("λ", "$\\lambda$").replace("v_aux", "$v_{\\mathrm{aux}}$")
+        row_cells = []
+        for c in suites_present:
+            st = stats[(m_key, c)]
+            if st["n"] == 0 or not np.isfinite(st["iqm"]):
+                row_cells.append("--")
+            else:
+                s_val = f"{st['iqm']:.3f}"
+                if abs(st["iqm"] - best_per_col[c]) < 5e-4:
+                    s_val = f"\\textbf{{{s_val}}}"
+                row_cells.append(s_val)
+        st_all = stats[(m_key, "ALL")]
+        all_iqm_str = f"{st_all['iqm']:.3f}"
+        if abs(st_all["iqm"] - best_per_col["ALL"]) < 5e-4:
+            all_iqm_str = f"\\textbf{{{all_iqm_str}}}"
+        row_cells.append(f"{all_iqm_str} ({st_all['med']:.3f})")
+        row_cells.append(f"{st_all['wins']}--{st_all['losses']}")
+        tex_lines.append(f"{tex_lbl} & " + " & ".join(row_cells) + " \\\\")
+
+    tex_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
+    tex_path = os.path.join(save_dir, "item5_all_variants_vs_td_lambda.tex")
+    with open(tex_path, "w") as f:
+        f.write("\n".join(tex_lines) + "\n")
+    print(f"[LaTeX] Saved {tex_path}")
+
+    # --- 3. Plot: All Variants vs TD(λ) ---
+    plot_methods = [m for m in method_order if m[0] != "td_lambda"]
+    fig, (ax_all, ax_suite) = plt.subplots(1, 2, figsize=(13.2, 5.2), gridspec_kw={"width_ratios": [1.0, 1.25]})
+
+    y_pos = np.arange(len(plot_methods))[::-1]
+    for yi, (m_key, m_lbl, m_col) in zip(y_pos, plot_methods):
+        st = stats[(m_key, "ALL")]
+        iqm_v = st["iqm"]
+        med_v = st["med"]
+        ax_all.barh(yi, iqm_v - 1.0, left=1.0, color=m_col, alpha=0.82, edgecolor="black", linewidth=0.5, height=0.62)
+        ax_all.scatter([med_v], [yi], color="#111827", marker="|", s=160, linewidths=2.2, zorder=5, label="Median" if yi == y_pos[0] else None)
+        pct = (iqm_v - 1.0) * 100.0
+        ha = "left" if iqm_v >= 1.0 else "right"
+        off = 0.006 if iqm_v >= 1.0 else -0.006
+        ax_all.text(iqm_v + off, yi, f"{pct:+.1f}% ({st['wins']}W-{st['losses']}L)", va="center", ha=ha, fontsize=8.0, fontweight="bold")
+
+    ax_all.axvline(1.0, color="#DC2626", linestyle="--", linewidth=1.5, label="Tuned TD(λ) Baseline (= 1.0)")
+    ax_all.set_yticks(y_pos)
+    ax_all.set_yticklabels([m[1] for m in plot_methods], fontsize=9)
+    ax_all.set_xlim(0.84, 1.18)
+    ax_all.set_xlabel("All-Env IQM Relative to Tuned $\\mathrm{TD}(\\lambda)$", fontsize=9.8)
+    ax_all.set_title(f"All Envs Combined (N={stats[('e_lambda_v_aux', 'ALL')]['n']})", fontsize=10.5, fontweight="bold")
+    ax_all.grid(axis="x", linestyle=":", alpha=0.45)
+    ax_all.legend(loc="lower right", fontsize=7.8, frameon=True)
+
+    # Right panel: Per-suite IQM grouped horizontal bars
+    n_s = max(len(suites_present), 1)
+    h = 0.74 / n_s
+    for si, s in enumerate(suites_present):
+        st_style = SUITE_STYLES.get(s, {"label": s, "color": "#4B5563"})
+        offs = ((n_s - 1) / 2.0 - si) * h
+        vals = [stats[(m_key, s)]["iqm"] for m_key, _, _ in plot_methods]
+        ax_suite.barh(
+            y_pos + offs,
+            [v - 1.0 if np.isfinite(v) else 0.0 for v in vals],
+            left=1.0,
+            height=h * 0.9,
+            color=st_style["color"],
+            alpha=0.85,
+            edgecolor="black",
+            linewidth=0.4,
+            label=st_style["label"],
+        )
+
+    ax_suite.axvline(1.0, color="#DC2626", linestyle="--", linewidth=1.5)
+    ax_suite.set_yticks(y_pos)
+    ax_suite.set_yticklabels(["" for _ in plot_methods])
+    ax_suite.set_xlim(0.70, 1.28)
+    ax_suite.set_xlabel("Per-Suite IQM Relative to Tuned $\\mathrm{TD}(\\lambda)$", fontsize=9.8)
+    ax_suite.set_title("Breakdown by Suite (IQM)", fontsize=10.5, fontweight="bold")
+    ax_suite.grid(axis="x", linestyle=":", alpha=0.45)
+    ax_suite.legend(loc="upper left", fontsize=8, frameon=True)
+
+    fig.suptitle("All $E$ & Baseline Variants Normalized to Strongest $\\mathrm{TD}(\\lambda)$", fontsize=12.5, fontweight="bold")
+    fig.tight_layout()
+    out_pdf = os.path.join(save_dir, "item5_all_variants_vs_td_lambda.pdf")
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf}")
+
+
+def _plot_rotation_per_lambda(
+    rows: list[dict[str, Any]],
+    out_pdf: str,
+    out_png: str | None = None,
+    exclude_suites: tuple[str, ...] = ("mjx_dmc_diag",),
+) -> None:
+    """
+    Publication-quality 2-panel plot of TD's centered rotation ratio r_{rot,c} across λ ∈ {0.0, 0.4, 0.8, 0.95, 1.0}:
+      - Panel A: Per-environment trajectories (thin) + suite median & IQR bands (bold) across λ
+      - Panel B: Per-environment heatmap sorted by λ=0 rotation (exact value annotated in each cell)
+    """
+    lam_order = ["0.0", "0.4", "0.8", "0.95", "1.0"]
+    rows_f = [r for r in rows if r["suite"] not in exclude_suites]
+
+    # Build lookup: (suite, env) -> {lam_str: r_rot_c}
+    env_rot: dict[tuple[str, str], dict[str, float]] = {}
+    for r in rows_f:
+        key = (r["suite"], r["env"])
+        rr = _to_float(r.get("diag_r_rot_c_mean"))
+        if not np.isfinite(rr):
+            continue
+        if r["eval_mode"] == "global" and r["method"] == "td_0":
+            env_rot.setdefault(key, {})["0.0"] = rr
+        elif r["eval_mode"] == "global" and r["method"] == "mc":
+            env_rot.setdefault(key, {})["1.0"] = rr
+        elif r["eval_mode"] == "per_lambda" and r["method"] == "td_lambda":
+            tag = r.get("tag", "")
+            for l in ("0.4", "0.8", "0.95"):
+                if tag == f"lam={l}":
+                    env_rot.setdefault(key, {})[l] = rr
+        elif r["eval_mode"] == "global" and r["method"] == "td_lambda":
+            lv = _to_float(r.get("lambda_val"))
+            if np.isfinite(lv) and abs(lv - 0.95) < 1e-3:
+                env_rot.setdefault(key, {}).setdefault("0.95", rr)
+
+    if not env_rot:
+        print(f"[Skip] No TD rotation-per-lambda data for {out_pdf}")
+        return
+
+    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_locomotion", "minatar"] if any(k[0] == s for k in env_rot)]
+    x_idx = np.arange(len(lam_order))
+
+    fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(13.6, 6.4), gridspec_kw={"width_ratios": [1.1, 1.15]})
+
+    # --- Panel A: Individual env trajectories + suite Mean/IQR curves ---
+    for s in suites_present:
+        st = SUITE_STYLES.get(s, {"label": s, "color": "#4B5563", "marker": "o"})
+        col = st["color"]
+        s_keys = [k for k in sorted(env_rot.keys()) if k[0] == s]
+
+        # Faint individual environment trajectories
+        for k in s_keys:
+            ys = [env_rot[k].get(l, float("nan")) for l in lam_order]
+            valid = [(xi, yi) for xi, yi in zip(x_idx, ys) if np.isfinite(yi)]
+            if len(valid) >= 2:
+                ax_l.plot(
+                    [v[0] for v in valid],
+                    [v[1] for v in valid],
+                    color=col,
+                    alpha=0.22,
+                    linewidth=1.0,
+                    zorder=2,
+                )
+
+        # Suite median & IQR band + mean curve
+        meds, q25s, q75s, means = [], [], [], []
+        for l in lam_order:
+            vals = [env_rot[k][l] for k in s_keys if l in env_rot[k] and np.isfinite(env_rot[k][l])]
+            if vals:
+                meds.append(float(np.median(vals)))
+                q25s.append(float(np.percentile(vals, 25)))
+                q75s.append(float(np.percentile(vals, 75)))
+                means.append(float(np.mean(vals)))
+            else:
+                meds.append(float("nan"))
+                q25s.append(float("nan"))
+                q75s.append(float("nan"))
+                means.append(float("nan"))
+
+        short_lbl = st["label"].split(" (")[0]
+        ax_l.fill_between(x_idx, q25s, q75s, color=col, alpha=0.16, zorder=3)
+        ax_l.plot(
+            x_idx,
+            means,
+            color=col,
+            marker=st.get("marker", "o"),
+            markersize=7.0,
+            markeredgecolor="white",
+            markeredgewidth=0.8,
+            linewidth=2.4,
+            label=f"{short_lbl} mean ± IQR (n={len(s_keys)})",
+            zorder=5,
+        )
+
+    ax_l.axhline(0.25, color="#475569", linestyle="--", linewidth=1.2, label="Rotation gate threshold (τ = 0.25)", zorder=3)
+    ax_l.set_xticks(x_idx)
+    ax_l.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.5)
+    ax_l.set_ylabel("TD Centered Rotation Ratio ($r_{\\mathrm{rot},c}$)", fontsize=10.2)
+    ax_l.set_ylim(-0.08, 2.35)
+    ax_l.set_title("A. Suite-Level & Per-Env Rotation Decay Across $\\lambda$", fontsize=10.5, fontweight="bold")
+    ax_l.grid(True, linestyle=":", alpha=0.45)
+    ax_l.legend(loc="upper right", fontsize=8.3, frameon=True)
+
+    # Annotate all-env mean at each lambda cleanly along top/near curve
+    for xi, l in zip(x_idx, lam_order):
+        all_v = [env_rot[k][l] for k in env_rot if l in env_rot[k] and np.isfinite(env_rot[k][l])]
+        if all_v:
+            m_val = float(np.mean(all_v))
+            ax_l.text(
+                xi,
+                min(m_val + 0.28, 2.22) if xi == 0 else m_val + 0.14,
+                f"avg {m_val:.2f}",
+                ha="center",
+                va="bottom",
+                fontsize=7.6,
+                fontweight="bold",
+                color="#1E293B",
+                bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "alpha": 0.85, "edgecolor": "#CBD5E1"},
+            )
+
+    # --- Panel B: Per-environment heatmap grouped by suite, sorted by λ=0 rotation ---
+    ordered_keys: list[tuple[str, str]] = []
+    suite_breaks: list[int] = []
+    for s in suites_present:
+        s_keys = [k for k in env_rot.keys() if k[0] == s]
+        s_keys.sort(key=lambda k: env_rot[k].get("0.0", -1.0), reverse=True)
+        if ordered_keys:
+            suite_breaks.append(len(ordered_keys))
+        ordered_keys.extend(s_keys)
+
+    mat = np.full((len(ordered_keys), len(lam_order)), np.nan, dtype=np.float64)
+    for ri, k in enumerate(ordered_keys):
+        for ci, l in enumerate(lam_order):
+            if l in env_rot[k]:
+                mat[ri, ci] = env_rot[k][l]
+
+    cmap = plt.cm.YlOrRd.copy()
+    cmap.set_bad(color="#F1F5F9")
+    im = ax_r.imshow(np.clip(mat, 0.0, 2.0), aspect="auto", cmap=cmap, vmin=0.0, vmax=2.0)
+
+    for ri in range(mat.shape[0]):
+        for ci in range(mat.shape[1]):
+            v = mat[ri, ci]
+            if np.isfinite(v):
+                txt_col = "white" if v >= 1.15 else "#0F172A"
+                ax_r.text(ci, ri, f"{v:.2f}", ha="center", va="center", fontsize=7.6, fontweight="bold" if v >= 0.5 else "normal", color=txt_col)
+            else:
+                ax_r.text(ci, ri, "—", ha="center", va="center", fontsize=7.5, color="#94A3B8")
+
+    for brk in suite_breaks:
+        ax_r.axhline(brk - 0.5, color="#0F172A", linewidth=1.8)
+
+    y_labels = [f"{_short_env(k[1])}  [{SUITE_STYLES.get(k[0], {'label': k[0]})['label'].split(' (')[0]}]" for k in ordered_keys]
+    ax_r.set_yticks(np.arange(len(ordered_keys)))
+    ax_r.set_yticklabels(y_labels, fontsize=7.8)
+    ax_r.set_xticks(x_idx)
+    ax_r.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.2)
+    ax_r.set_title("B. Per-Environment TD Rotation Ratio ($r_{\\mathrm{rot},c}$)", fontsize=10.5, fontweight="bold")
+    cbar = fig.colorbar(im, ax=ax_r, fraction=0.042, pad=0.03)
+    cbar.set_label("$r_{\\mathrm{rot},c}$ (capped at 2.0)", fontsize=8.8)
+
+    fig.suptitle("How Bootstrapping Horizon $\\lambda$ Suppresses TD Rotation ($r_{\\mathrm{rot},c}$) Across Environments", fontsize=12.2, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    if out_png:
+        fig.savefig(out_png, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf} (N={len(ordered_keys)} envs)")
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Compile cross-suite Stage 2 results & publication scatters")
     p.add_argument("--out_root", type=str, default="results/pipeline")
@@ -264,6 +1040,31 @@ def main() -> None:
         eval_mode="global",
         title="All-Suite Global Tuned: $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ by Gradient Aliasing",
         out_pdf=os.path.join(save_dir, "scatter_rho_c_vs_elam_over_tdlam.pdf"),
+    )
+
+
+    # 4. Advisor / Paper Summary Figures & Tables (Items 1, 2, 5)
+    _plot_item1_overall_e_vs_td_lambda(
+        rows=rows,
+        out_pdf=os.path.join(save_dir, "item1_overall_e_vs_td_lambda.pdf"),
+    )
+    _plot_item1b_overall_e0_vs_mc(
+        rows=rows,
+        out_pdf=os.path.join(save_dir, "item1b_overall_e0_vs_mc.pdf"),
+    )
+    _plot_item1c_overall_e08_vs_td08(
+        rows=rows,
+        out_pdf=os.path.join(save_dir, "item1c_overall_e08_vs_td08.pdf"),
+    )
+    _plot_item2_per_lambda_e_vs_td(
+        rows=rows,
+        out_pdf=os.path.join(save_dir, "item2_per_lambda_e_vs_td.pdf"),
+    )
+    _generate_item5_all_variants(rows=rows, save_dir=save_dir)
+    _plot_rotation_per_lambda(
+        rows=rows,
+        out_pdf=os.path.join(save_dir, "rotation_per_lambda.pdf"),
+        out_png=os.path.join(save_dir, "rotation_per_lambda.png"),
     )
 
 

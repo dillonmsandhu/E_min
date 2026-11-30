@@ -268,7 +268,34 @@ SUITES: dict[str, SuiteSpec] = {
         actor_lr=3e-4,
         gae_lambda=0.8,
         stage1_seeds=3,
-        stage2_seeds=10,
+        stage2_seeds=20,
+        stage2_seed_chunk=5,
+    ),
+    "minatar_pooled": SuiteSpec(
+        name="minatar_pooled",
+        title="MinAtar Pooled-CNN Ablation (Controlled Gradient Aliasing)",
+        tune_envs=(
+            "Asterix-MinAtar",
+            "Breakout-MinAtar",
+            "Freeway-MinAtar",
+            "SpaceInvaders-MinAtar",
+        ),
+        eval_envs=(
+            "Asterix-MinAtar",
+            "Breakout-MinAtar",
+            "Freeway-MinAtar",
+            "SpaceInvaders-MinAtar",
+        ),
+        is_brax_style=False,
+        uses_mjx_dynamic_cache=False,
+        critic_lrs=(1e-4, 3e-4, 1e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=3e-4,
+        gae_lambda=0.8,
+        stage1_seeds=3,
+        stage2_seeds=20,
         stage2_seed_chunk=5,
     ),
     "gymnax": SuiteSpec(
@@ -461,14 +488,15 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
 
-    if suite_name in ("minatar", "gymnax"):
+    if suite_name in ("minatar", "minatar_pooled", "gymnax"):
         from gymnax_rl.algos.ppo import make_train as make_ppo_train
         from scripts.gymnax.sweep_v_ppo.sweep_v_ppo import (
             build_base_config as gymnax_base_cfg,
             get_env_default_timesteps,
         )
-        default_num_envs = 64 if suite_name == "minatar" else 32
-        default_num_steps = 128 if suite_name == "minatar" else 256
+        is_minatar = suite_name in ("minatar", "minatar_pooled")
+        default_num_envs = 64 if is_minatar else 32
+        default_num_steps = 128 if is_minatar else 256
 
         def build_cfg(env_name: str, spec: SuiteSpec, overrides: dict[str, Any]) -> dict[str, Any]:
             cfg = gymnax_base_cfg(
@@ -480,6 +508,7 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
                 minibatch_size=overrides.get("minibatch_size", 512),
                 aux_vf_coef=overrides.get("aux_vf_coef", spec.aux_vf_coef),
             )
+            cfg["CNN_AVG_POOL"] = (suite_name == "minatar_pooled")
             return enforce_parity(cfg, vf_coef=spec.vf_coef)
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
