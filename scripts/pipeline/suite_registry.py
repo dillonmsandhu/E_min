@@ -502,7 +502,7 @@ def build_stage1_candidates(
     lambda_key = _method_lambda_key(method_key)
     if lambda_key is not None:
         # At λ=1.0, E(1.0) == TD(1.0) == MC; only sweep λ=1.0 inside td_lambda (exported as `mc`)
-        if method_key == "e_lambda_v_aux":
+        if method_key in ("e_lambda_v_aux", "tdrc_lambda", "tdc_lambda"):
             lambda_vals = [float(x) for x in lambdas if float(x) < 1.0 - 1e-6]
         else:
             lambda_vals = [float(x) for x in lambdas]

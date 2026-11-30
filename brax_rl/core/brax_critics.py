@@ -100,6 +100,10 @@ def get_critic_target_lambda(config: dict) -> float:
         return config["RETURN_LAMBDA"]
     elif critic_type in ["td_0", "td", "td0", "sarsa_0", "msbe", "double_msbe", "mspbe", "double_mspbe", "online_td0", "semi_gradient_td0"]:
         return config.get("TD_LAMBDA", 0.0)
+    elif critic_type in ["tdrc_0", "tdc_0"]:
+        return 0.0
+    elif critic_type in ["tdrc_lambda", "tdc_lambda"]:
+        return config["TDRC_LAMBDA"]
     elif critic_type in ["mc", "sampled_mc"]:
         return 1.0
     elif critic_type in ["fitted_td0"]:
@@ -1201,6 +1205,151 @@ def double_sample_mspbe_critic_loss_fn(
     }
 
 
+def _aux_l2_penalty(critic_params):
+    """
+    Computes 0.5 * ||phi_aux||_2^2 strictly over auxiliary network parameters
+    (leaves whose PyTree path contains 'aux'), leaving critic_torso and critic_head
+    untouched.
+    """
+    leaves_with_path = jax.tree_util.tree_leaves_with_path(critic_params)
+    aux_sq_terms = [
+        0.5 * jnp.sum(jnp.square(leaf))
+        for path, leaf in leaves_with_path
+        if any("aux" in getattr(node, "key", str(node)) for node in path)
+    ]
+    if not aux_sq_terms:
+        raise ValueError(
+            "TDRC/TDC critic loss requires auxiliary parameters (path containing 'aux') in critic_params."
+        )
+    return sum(aux_sq_terms)
+
+
+def tdrc_0_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """
+    One-step Gradient TD with Regularized Corrections: TDRC(0) (beta=1) / TDC(0) (beta=0).
+    Uses the auxiliary head delta_aux(s) ~ E[delta_t | s_t] via Elelimy et al. (2025) Eq. (40)-(41):
+        L_w   = mean( sg(delta_aux) * delta - sg(delta - delta_aux) * v )
+        L_aux = aux_coef * 0.5 * mean( (sg(delta) - delta_aux)^2 ) + beta * 0.5 * ||phi_aux||^2
+    Differentiating L_w w.r.t. w gives the exact descent direction:
+        -grad_w L_w = delta * grad_w v(s_t) - gamma * (1 - true_terminal) * delta_aux * grad_w v(s_{t+1}).
+    """
+    full_params = {"params": {**actor_params, **critic_params}}
+    sg = jax.lax.stop_gradient
+
+    gamma = config["GAMMA"]
+    beta = config["TDRC_BETA"]
+    aux_coef = config["AUX_VF_COEF"]
+    vf_coef = config["VF_COEF"]
+
+    v, delta_aux = network.apply(full_params, traj_batch.obs, method=network.both)
+    v_next = network.apply(full_params, traj_batch.next_obs, method=network.value)
+    if v_next.ndim > traj_batch.reward.ndim:
+        v_next = v_next.squeeze(-1)
+
+    is_timeout = traj_batch.is_timeout > 0.5
+    true_terminal = (traj_batch.done > 0.5) & ~is_timeout
+    bootstrap_mask = 1.0 - true_terminal.astype(jnp.float32)
+
+    delta = traj_batch.reward + gamma * bootstrap_mask * v_next - v
+
+    v_loss = jnp.mean(sg(delta_aux) * delta - sg(delta - delta_aux) * v)
+    aux_mse = aux_coef * 0.5 * jnp.mean(jnp.square(sg(delta) - delta_aux))
+    aux_reg = beta * _aux_l2_penalty(critic_params)
+
+    value_loss = v_loss + aux_mse + aux_reg
+    scaled_loss = vf_coef * value_loss
+
+    return scaled_loss, {
+        "val_loss": value_loss,
+        "tdrc_v_loss": v_loss,
+        "aux_delta_loss": aux_mse,
+        "aux_reg_loss": aux_reg,
+        "delta_mag": jnp.mean(jnp.abs(delta)),
+        "delta_aux_mag": jnp.mean(jnp.abs(delta_aux)),
+    }
+
+
+def tdrc_lambda_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """
+    Multi-step Gradient TD with Regularized Corrections: TDRC(lambda) (beta=1) / TDC(lambda) (beta=0).
+    Operates on full-trajectory minibatches of shape (T, B_mb, ...), recomputing live delta^lambda
+    inside the autodiff graph via a reverse jax.lax.scan (Elelimy et al., 2025, Eq. 40-41):
+        L_w   = mean( sg(delta_aux) * delta_lambda - sg(delta_lambda - delta_aux) * v )
+        L_aux = aux_coef * 0.5 * mean( (sg(delta_lambda) - delta_aux)^2 ) + beta * 0.5 * ||phi_aux||^2
+    Differentiating L_w w.r.t. w gives the exact descent direction:
+        -grad_w L_w = delta_lambda * grad_w v(s_t) - delta_aux * grad_w (v(s_t) + delta_lambda).
+    """
+    full_params = {"params": {**actor_params, **critic_params}}
+    sg = jax.lax.stop_gradient
+
+    gamma = config["GAMMA"]
+    lmbda = config["TDRC_LAMBDA"]
+    beta = config["TDRC_BETA"]
+    aux_coef = config["AUX_VF_COEF"]
+    vf_coef = config["VF_COEF"]
+
+    v, delta_aux = network.apply(full_params, traj_batch.obs, method=network.both)
+    timeout_next_v = network.apply(full_params, traj_batch.next_obs, method=network.value)
+    if timeout_next_v.ndim > traj_batch.reward.ndim:
+        timeout_next_v = timeout_next_v.squeeze(-1)
+
+    is_timeout = traj_batch.is_timeout > 0.5
+    done = traj_batch.done > 0.5
+    true_terminal = done & ~is_timeout
+
+    regular_next_v = jnp.concatenate([v[1:], timeout_next_v[-1:]], axis=0)
+    v_next = jnp.where(is_timeout, timeout_next_v, regular_next_v)
+
+    bootstrap_mask = 1.0 - true_terminal.astype(jnp.float32)
+    boundary_mask = 1.0 - done.astype(jnp.float32)
+
+    delta_1step = traj_batch.reward + gamma * bootstrap_mask * v_next - v
+
+    def _scan_delta_lambda(next_dl, step_data):
+        d_t, b_mask = step_data
+        dl_t = d_t + gamma * lmbda * b_mask * next_dl
+        return dl_t, dl_t
+
+    init_dl = jnp.zeros_like(delta_1step[0])
+    _, delta_lambda = jax.lax.scan(
+        _scan_delta_lambda,
+        init_dl,
+        (delta_1step, boundary_mask),
+        reverse=True,
+        unroll=16,
+    )
+
+    v_loss = jnp.mean(sg(delta_aux) * delta_lambda - sg(delta_lambda - delta_aux) * v)
+    aux_mse = aux_coef * 0.5 * jnp.mean(jnp.square(sg(delta_lambda) - delta_aux))
+    aux_reg = beta * _aux_l2_penalty(critic_params)
+
+    value_loss = v_loss + aux_mse + aux_reg
+    scaled_loss = vf_coef * value_loss
+
+    return scaled_loss, {
+        "val_loss": value_loss,
+        "tdrc_v_loss": v_loss,
+        "aux_delta_loss": aux_mse,
+        "aux_reg_loss": aux_reg,
+        "delta_mag": jnp.mean(jnp.abs(delta_lambda)),
+        "delta_aux_mag": jnp.mean(jnp.abs(delta_aux)),
+    }
+
+
 SPLIT_CRITIC_LOSS_FNS = {
     "fitted": ppo_critic_loss_fn,
     "fitted_td0": ppo_critic_loss_fn,
@@ -1240,6 +1389,10 @@ SPLIT_CRITIC_LOSS_FNS = {
     "e_min": double_sample_e_inner_critic_loss_fn,
     "mspbe": double_sample_mspbe_critic_loss_fn,
     "double_mspbe": double_sample_mspbe_critic_loss_fn,
+    "tdrc_0": tdrc_0_critic_loss_fn,
+    "tdc_0": tdrc_0_critic_loss_fn,
+    "tdrc_lambda": tdrc_lambda_critic_loss_fn,
+    "tdc_lambda": tdrc_lambda_critic_loss_fn,
 }
 
 

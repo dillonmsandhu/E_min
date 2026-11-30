@@ -154,6 +154,35 @@ def shuffle_and_batch(rng, batch, n_minibatches):
     )
     return minibatches
 
+
+def shuffle_and_batch_trajectories(rng, batch, n_minibatches):
+    """
+    Shuffles full rollout trajectories along the environment axis (axis=1) and
+    splits them into `n_minibatches` trajectory minibatches of shape
+    (T, B // n_minibatches, ...), preserving full temporal order T = NUM_STEPS.
+    """
+    first_leaf = jax.tree_util.tree_leaves(batch)[0]
+    num_steps, num_envs = first_leaf.shape[0], first_leaf.shape[1]
+    if num_envs % n_minibatches != 0:
+        raise ValueError(
+            f"NUM_ENVS ({num_envs}) must be divisible by n_minibatches ({n_minibatches}) "
+            f"for full-trajectory minibatching."
+        )
+    envs_per_mb = num_envs // n_minibatches
+    permutation = jax.random.permutation(rng, num_envs)
+    shuffled_batch = jax.tree_util.tree_map(
+        lambda x: jnp.take(x, permutation, axis=1), batch
+    )
+    minibatches = jax.tree_util.tree_map(
+        lambda x: jnp.swapaxes(
+            x.reshape((num_steps, n_minibatches, envs_per_mb) + x.shape[2:]),
+            0,
+            1,
+        ),
+        shuffled_batch,
+    )
+    return minibatches
+
 # Scaling Functions
 def scale_rms(x):
     """

@@ -9,6 +9,8 @@ config = {
     "VALUE_LAMBDA": 0.8,
     "E_LAMBDA": 0.8,
     "BSMC_LAMBDA": 0.8,
+    "TDRC_LAMBDA": 0.8,
+    "TDRC_BETA": 1.0,
     "E_VARIANT": "aux",
     "AUX_LAMBDA": 1.0,
     "AUX_VF_COEF": 1.0,

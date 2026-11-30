@@ -15,6 +15,7 @@ from brax_rl.core.brax_utils import (
     Transition,
     scale_rms,
     shuffle_and_batch,
+    shuffle_and_batch_trajectories,
 )
 from brax_rl.core.brax_wrappers import (
     BraxGymnaxWrapper,
@@ -85,7 +86,9 @@ def make_train(config):
 
         gae_lambda = config.get("ACTOR_GAE_LAMBDA", config["GAE_LAMBDA"])
         target_lambda = get_critic_target_lambda(config)
-        uses_aux = (
+        is_tdrc = c_type in ("tdrc_0", "tdc_0", "tdrc_lambda", "tdc_lambda")
+        uses_seq_minibatch = c_type in ("tdrc_lambda", "tdc_lambda")
+        uses_aux = is_tdrc or (
             c_type in [
                 "e_0", "e0", "e", "sampled_e", "surgical_v_aux", "surgical",
                 "e_lambda", "elambda", "e_geometric",
@@ -213,7 +216,7 @@ def make_train(config):
                 )
 
             # AUXILIARY TARGETS
-            if uses_aux and e_variant == "aux":
+            if uses_aux and not is_tdrc and e_variant == "aux":
                 final_next_aux_val = network.apply(
                     train_state.params, traj_batch.next_obs[-1], method=network.v_aux
                 )
@@ -232,7 +235,7 @@ def make_train(config):
                     gamma=config["GAMMA"],
                     gae_lambda=aux_lambda,
                 )
-            elif uses_aux and e_variant == "e_aux":
+            elif uses_aux and not is_tdrc and e_variant == "e_aux":
                 aux_lambda = config.get("AUX_LAMBDA", 1.0)
                 aux_targets = calculate_targets(
                     traj_batch,
@@ -341,7 +344,14 @@ def make_train(config):
 
                 train_state, critic_batch, rng = critic_state
                 rng, _rng = jax.random.split(rng)
-                minibatches = shuffle_and_batch(_rng, critic_batch, config["CRITIC_NUM_MINIBATCHES"])
+                if uses_seq_minibatch:
+                    minibatches = shuffle_and_batch_trajectories(
+                        _rng, critic_batch, config["CRITIC_NUM_MINIBATCHES"]
+                    )
+                else:
+                    minibatches = shuffle_and_batch(
+                        _rng, critic_batch, config["CRITIC_NUM_MINIBATCHES"]
+                    )
                 train_state, critic_metrics = jax.lax.scan(
                     _critic_minibatch, train_state, minibatches
                 )
