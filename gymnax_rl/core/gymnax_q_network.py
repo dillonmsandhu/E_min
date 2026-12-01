@@ -16,9 +16,11 @@ from gymnax.environments import spaces
 
 from gymnax_rl.core.gymnax_network import (
     MLP,
+    PQN_CNN,
     PolicyHead,
     DualTrainState,
     initialize_split_flax_train_state,
+    make_warmup_linear_schedule,
     uses_aux_network,
 )
 from gymnax_rl.algos.sac import ContinuousQ
@@ -431,3 +433,208 @@ def initialize_ddpg_network(rng, obs_shape, env, env_params, config):
     rng, init_rng = jax.random.split(rng)
     params = model.init(init_rng, jnp.zeros(obs_shape))
     return model, params
+
+
+# ==============================================================================
+# Pure Q-Networks for PQN (Discrete Action Spaces, No Actor)
+# ==============================================================================
+
+class MLP_QNet(nn.Module):
+    """Pure Q-network (MLP) for discrete vector environments (e.g., CartPole) with optional v_aux."""
+    action_dim: int
+    final_hidden_dim: int
+    norm_type: str = "layer_norm"
+    has_v_aux: bool = False
+    hidden_dim: int = 128
+
+    def setup(self):
+        self.critic_mlp = MLP(
+            norm_type=self.norm_type,
+            final_hidden_dim=self.final_hidden_dim,
+            hidden_dim=self.hidden_dim,
+        )
+        self.q_head = nn.Dense(self.action_dim, kernel_init=orthogonal(1.0), bias_init=constant(0.0))
+        if self.has_v_aux:
+            self.v_aux_mlp = MLP(
+                norm_type=self.norm_type,
+                final_hidden_dim=self.final_hidden_dim,
+                hidden_dim=self.hidden_dim,
+            )
+            self.v_aux_head = nn.Dense(1, kernel_init=orthogonal(1.0), bias_init=constant(0.0))
+
+    def __call__(self, x: jnp.ndarray) -> jnp.ndarray:
+        q = self.q_values(x)
+        if self.has_v_aux:
+            _ = self.v_aux(x)
+        return q
+
+    def q_values(self, x: jnp.ndarray) -> jnp.ndarray:
+        phi = self.critic_mlp(x)
+        q = self.q_head(phi)
+        if x.ndim == 1:
+            q = q.squeeze(0)
+        return q
+
+    def v_aux(self, x: jnp.ndarray) -> jnp.ndarray:
+        if not self.has_v_aux:
+            raise ValueError("v_aux called on MLP_QNet with has_v_aux=False.")
+        phi_aux = self.v_aux_mlp(x)
+        v = self.v_aux_head(phi_aux).squeeze(-1)
+        if x.ndim == 1:
+            v = v.squeeze(0)
+        return v
+
+    def value(self, x: jnp.ndarray) -> jnp.ndarray:
+        return jnp.max(self.q_values(x), axis=-1)
+
+
+class PQN_QNet(nn.Module):
+    """Pure Q-network (PQN CNN) for visual/grid discrete environments (MinAtar) with optional v_aux."""
+    action_dim: int
+    final_hidden_dim: int
+    norm_type: str = "layer_norm"
+    has_v_aux: bool = False
+    use_avg_pool: bool = False
+
+    def setup(self):
+        self.critic_cnn = PQN_CNN(
+            norm_type=self.norm_type,
+            final_hidden_dim=self.final_hidden_dim,
+            use_avg_pool=self.use_avg_pool,
+        )
+        self.q_head = nn.Dense(self.action_dim, kernel_init=orthogonal(1.0), bias_init=constant(0.0))
+        if self.has_v_aux:
+            self.v_aux_cnn = PQN_CNN(
+                norm_type=self.norm_type,
+                final_hidden_dim=self.final_hidden_dim,
+                use_avg_pool=self.use_avg_pool,
+            )
+            self.v_aux_head = nn.Dense(1, kernel_init=orthogonal(1.0), bias_init=constant(0.0))
+
+    def __call__(self, x: jnp.ndarray) -> jnp.ndarray:
+        q = self.q_values(x)
+        if self.has_v_aux:
+            _ = self.v_aux(x)
+        return q
+
+    def q_values(self, x: jnp.ndarray) -> jnp.ndarray:
+        phi = self.critic_cnn(x)
+        return self.q_head(phi)
+
+    def v_aux(self, x: jnp.ndarray) -> jnp.ndarray:
+        if not self.has_v_aux:
+            raise ValueError("v_aux called on PQN_QNet with has_v_aux=False.")
+        phi_aux = self.v_aux_cnn(x)
+        return self.v_aux_head(phi_aux).squeeze(-1)
+
+    def value(self, x: jnp.ndarray) -> jnp.ndarray:
+        return jnp.max(self.q_values(x), axis=-1)
+
+
+def initialize_pqn_network(rng, obs_shape, env, env_params, config):
+    """Initializes a pure Q-network (MLP_QNet or PQN_QNet) for discrete Gymnax environments."""
+    with jax.ensure_compile_time_eval():
+        act_space = env.action_space(env_params)
+        if not isinstance(act_space, spaces.Discrete):
+            raise ValueError(f"PQN requires Discrete action space, got {type(act_space)}")
+        action_dim = act_space.n
+
+    k = config["k"]
+    norm_type = "layer_norm" if config["LAYER_NORM"] else "none"
+    has_v_aux = uses_aux_network(config)
+    use_mlp = len(obs_shape) < 3
+
+    if use_mlp:
+        model = MLP_QNet(
+            action_dim=action_dim,
+            final_hidden_dim=k,
+            norm_type=norm_type,
+            has_v_aux=has_v_aux,
+            hidden_dim=config["MLP_HIDDEN_DIM"],
+        )
+    else:
+        model = PQN_QNet(
+            action_dim=action_dim,
+            final_hidden_dim=k,
+            norm_type=norm_type,
+            has_v_aux=has_v_aux,
+            use_avg_pool=bool(config["CNN_AVG_POOL"]),
+        )
+
+    rng, init_rng = jax.random.split(rng)
+    params = model.init(init_rng, jnp.zeros(obs_shape))
+    return model, params
+
+
+def _build_pqn_tx(optimizer_name: str, lr_schedule, max_grad_norm: float, weight_decay: float, adam_eps: float):
+    opt_key = optimizer_name.lower()
+    if opt_key == "radam":
+        opt = optax.radam(learning_rate=lr_schedule, eps=adam_eps)
+    elif opt_key == "adamw":
+        opt = optax.adamw(learning_rate=lr_schedule, weight_decay=weight_decay, eps=adam_eps)
+    elif opt_key == "adam":
+        opt = optax.adam(learning_rate=lr_schedule, eps=adam_eps)
+    else:
+        raise ValueError(f"Unrecognized PQN OPTIMIZER '{optimizer_name}'. Expected 'radam', 'adamw', or 'adam'.")
+    return optax.chain(optax.clip_by_global_norm(max_grad_norm), opt)
+
+
+def initialize_pqn_train_state(config, network, params) -> TrainState:
+    """
+    Initializes TrainState for PQN storing inner critic params (matching DualTrainState.critic.params
+    so shared losses in gymnax_q_critics.py work with actor_params={}).
+    When uses_aux_network(config) is True, partitions params into 'critic' and 'critic_aux'
+    with independent gradient clipping and optimizer states.
+    """
+    critic_params = params["params"] if "params" in params else params
+
+    batch_size = config["NUM_STEPS"] * config["NUM_ENVS"]
+    mb_size = min(batch_size, config["MINIBATCH_SIZE"])
+    n_mb = max(1, batch_size // mb_size)
+    critic_epochs = config["CRITIC_EPOCHS"]
+    total_grad_steps = config["NUM_UPDATES"] * n_mb * critic_epochs
+
+    critic_lr = config["CRITIC_LR"]
+    critic_lr_end = config["CRITIC_LR_END"] if config["CRITIC_LR_END"] is not None else critic_lr
+    warmup_ratio = config["WARMUP_RATIO"]
+    max_grad_norm = config["MAX_GRAD_NORM"]
+    weight_decay = config["WEIGHT_DECAY"]
+    adam_eps = config["ADAM_EPS"]
+    optimizer_name = config["OPTIMIZER"]
+
+    lr_scheduler = make_warmup_linear_schedule(
+        init_lr=critic_lr,
+        end_lr=critic_lr_end,
+        total_steps=total_grad_steps,
+        warmup_ratio=warmup_ratio,
+    )
+
+    main_tx = _build_pqn_tx(optimizer_name, lr_scheduler, max_grad_norm, weight_decay, adam_eps)
+
+    uses_aux = uses_aux_network(config)
+    has_aux_params = any("aux" in k for k in critic_params)
+    if uses_aux != has_aux_params:
+        raise ValueError(
+            f"Config/network mismatch: uses_aux_network(config)={uses_aux}, "
+            f"but critic_params keys={list(critic_params.keys())}."
+        )
+
+    if uses_aux:
+        aux_tx = _build_pqn_tx(optimizer_name, lr_scheduler, max_grad_norm, weight_decay, adam_eps)
+
+        def param_labels(path, val):
+            is_aux = any("aux" in getattr(p, "key", "") or "aux" in str(p) for p in path)
+            return "critic_aux" if is_aux else "critic"
+
+        tx = optax.multi_transform(
+            {"critic": main_tx, "critic_aux": aux_tx},
+            jax.tree_util.tree_map_with_path(param_labels, critic_params),
+        )
+    else:
+        tx = main_tx
+
+    return TrainState.create(
+        apply_fn=network.apply,
+        params=critic_params,
+        tx=tx,
+    )

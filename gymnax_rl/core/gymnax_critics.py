@@ -107,7 +107,7 @@ def get_critic_target_lambda(config: dict) -> float:
         return 0.0
     elif critic_type in ("fitted_gae",):
         return config.get("VALUE_LAMBDA", config.get("GAE_LAMBDA", 0.95))
-    elif critic_type in ("fitted", "ppo", "sarsa", "sarsa_lambda", "td_lambda", "sampled_td_lambda"):
+    elif critic_type in ("fitted", "ppo", "pqn", "q_lambda", "sarsa", "sarsa_lambda", "td_lambda", "sampled_td_lambda"):
         return config["VALUE_LAMBDA"]
     else:
         raise ValueError(f"Unrecognized CRITIC_TYPE '{config['CRITIC_TYPE']}'.")

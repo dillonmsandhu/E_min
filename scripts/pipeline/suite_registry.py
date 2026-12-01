@@ -83,6 +83,19 @@ class SuiteSpec:
     vf_coef: float = 1.0
     aux_vf_coef: float = 1.0
     reference_method: str = "td_lambda"
+    is_v_ppo: bool = True
+    stage1_algos: tuple[str, ...] = tuple(TUNED_BASE_ALGOS)
+    stage2_algos: tuple[str, ...] = (
+        "td_0",
+        "e_0_v_aux",
+        "td_lambda",
+        "e_lambda_v_aux",
+        "mc",
+        "bsmc_v_aux",
+        "e_0_rot_gated",
+        "e_lambda_rot_gated",
+    )
+    default_select_max_grad_norm: float | None = 1.0
 
 
 SUITES: dict[str, SuiteSpec] = {
@@ -341,6 +354,38 @@ SUITES: dict[str, SuiteSpec] = {
         stage2_seeds=10,
         stage2_seed_chunk=10,
     ),
+    "pqn/minatar": SuiteSpec(
+        name="pqn/minatar",
+        title="MinAtar PQN (Held-Out Global Config)",
+        tune_envs=(
+            "Asterix-MinAtar",
+            "Breakout-MinAtar",
+            "Freeway-MinAtar",
+            "SpaceInvaders-MinAtar",
+        ),
+        eval_envs=(
+            "Asterix-MinAtar",
+            "Breakout-MinAtar",
+            "Freeway-MinAtar",
+            "SpaceInvaders-MinAtar",
+        ),
+        is_brax_style=False,
+        uses_mjx_dynamic_cache=False,
+        critic_lrs=(1e-4, 2.5e-4, 1e-3),
+        critic_epochs=(2, 4),
+        max_grad_norms=(10.0,),
+        lambdas=(0.4, 0.65, 0.8),
+        actor_lr=0.0,
+        gae_lambda=0.0,
+        stage1_seeds=3,
+        stage2_seeds=20,
+        stage2_seed_chunk=5,
+        reference_method="pqn",
+        is_v_ppo=False,
+        stage1_algos=("pqn", "sarsa_lambda", "e_0_v_aux", "e_0_dir_marg", "e_lambda_v_aux"),
+        stage2_algos=("pqn", "sarsa_lambda", "e_0_v_aux", "e_0_dir_marg", "e_lambda_v_aux"),
+        default_select_max_grad_norm=None,
+    ),
 }
 
 
@@ -513,6 +558,29 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
 
+    if suite_name == "pqn/minatar":
+        from gymnax_rl.algos.pqn import make_train as make_pqn_train
+        from scripts.gymnax.sweep_minatar_pqn.sweep_minatar_pqn import (
+            build_base_config as pqn_base_cfg,
+        )
+        from scripts.gymnax.sweep_v_ppo.sweep_v_ppo import get_env_default_timesteps
+
+        def build_cfg(env_name: str, spec: SuiteSpec, overrides: dict[str, Any]) -> dict[str, Any]:
+            cfg = pqn_base_cfg(
+                env_name=env_name,
+                optimizer=overrides.get("optimizer", "radam"),
+                num_envs=overrides.get("num_envs", 128),
+                num_steps=overrides.get("num_steps", 32),
+                minibatch_size=overrides.get("minibatch_size", 128),
+                eps_start=overrides.get("eps_start", 1.0),
+                eps_finish=overrides.get("eps_finish", 0.0),
+                eps_decay=overrides.get("eps_decay", 0.2),
+                aux_vf_coef=overrides.get("aux_vf_coef", spec.aux_vf_coef),
+            )
+            return enforce_parity(cfg, vf_coef=spec.vf_coef)
+
+        return make_pqn_train, build_cfg, get_env_default_timesteps
+
     raise ValueError(f"Unsupported suite '{suite_name}'.")
 
 
@@ -571,7 +639,7 @@ def apply_pipeline_params(
         method_key=method_key,
         params=params,
         is_brax=spec.is_brax_style,
-        is_v_ppo=True,
+        is_v_ppo=spec.is_v_ppo,
     )
     return enforce_parity(cfg, vf_coef=spec.vf_coef, max_grad_norm=params.get("MAX_GRAD_NORM"))
 

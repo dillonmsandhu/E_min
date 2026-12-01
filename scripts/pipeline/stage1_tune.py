@@ -72,7 +72,7 @@ def main() -> None:
     make_train_fn, build_cfg_fn, get_ts_fn = load_suite_backend(args.suite)
 
     envs = list(args.envs) if args.envs else list(spec.tune_envs)
-    algos = list(args.algos) if args.algos else list(TUNED_BASE_ALGOS)
+    algos = list(args.algos) if args.algos else list(spec.stage1_algos)
     critic_lrs = list(args.critic_lrs) if args.critic_lrs else list(spec.critic_lrs)
     critic_epochs = list(args.critic_epochs) if args.critic_epochs else list(spec.critic_epochs)
     max_grad_norms = list(args.max_grad_norms) if args.max_grad_norms else list(spec.max_grad_norms)

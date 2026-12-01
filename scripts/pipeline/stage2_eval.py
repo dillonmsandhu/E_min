@@ -84,7 +84,7 @@ def main() -> None:
     make_train_fn, build_cfg_fn, get_ts_fn = load_suite_backend(args.suite)
 
     envs = list(args.envs) if args.envs else list(spec.eval_envs)
-    algos = list(args.algos) if args.algos else list(TUNED_BASE_ALGOS)
+    algos = list(args.algos) if args.algos else list(spec.stage2_algos)
     lambdas = list(args.lambdas) if args.lambdas else list(spec.lambdas)
 
     n_seeds = int(args.n_seeds) if args.n_seeds is not None else spec.stage2_seeds

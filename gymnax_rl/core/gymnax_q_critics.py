@@ -59,8 +59,12 @@ def _q_ppo_bilinear_e0_core(critic_params, actor_params, network, traj_batch, ta
 
     if hasattr(network, "q_values"):
         q_all_j = network.apply(full_params, traj_batch.next_obs, method=network.q_values)
-        pi_j = network.apply(full_params, traj_batch.next_obs, method=network.policy)
-        probs_j = jax.lax.stop_gradient(pi_j.probs)
+        next_probs = getattr(traj_batch, "next_probs", None)
+        if next_probs is not None:
+            probs_j = jax.lax.stop_gradient(next_probs)
+        else:
+            pi_j = network.apply(full_params, traj_batch.next_obs, method=network.policy)
+            probs_j = jax.lax.stop_gradient(pi_j.probs)
         v_j = jnp.sum(probs_j * q_all_j, axis=-1)
         e_i = targets_i - q_i
         delta = traj_batch.reward + gamma * jnp.where(true_terminal, 0.0, v_j) - q_i
@@ -266,8 +270,12 @@ def _q_dirichlet_marginalized_loss_fn(
     q_i = _eval_q_taken(full_params, network, traj_batch.obs, traj_batch.action)
     q_j = _eval_q_taken(full_params, network, traj_batch.next_obs, traj_batch.next_action)
     q_all_j = network.apply(full_params, traj_batch.next_obs, method=network.q_values)
-    pi_j = network.apply(full_params, traj_batch.next_obs, method=network.policy)
-    probs_j = sg(pi_j.probs)
+    next_probs = getattr(traj_batch, "next_probs", None)
+    if next_probs is not None:
+        probs_j = sg(next_probs)
+    else:
+        pi_j = network.apply(full_params, traj_batch.next_obs, method=network.policy)
+        probs_j = sg(pi_j.probs)
     v_j = jnp.sum(probs_j * q_all_j, axis=-1)
 
     targets_i = sg(targets if targets is not None else traj_batch.targets)
@@ -335,6 +343,8 @@ def bsmc_dir_marg_q_critic_loss_fn(critic_params, actor_params, network, traj_ba
 
 
 Q_CRITIC_LOSS_FNS = {
+    "pqn": sarsa_critic_loss_fn,
+    "q_lambda": sarsa_critic_loss_fn,
     "sarsa": sarsa_critic_loss_fn,
     "sarsa_lambda": sarsa_critic_loss_fn,
     "td": sarsa_critic_loss_fn,

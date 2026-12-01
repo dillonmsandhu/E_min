@@ -37,7 +37,8 @@ export PYTHONPATH="$REPO_ROOT:${PYTHONPATH}"
 DATE=${DATE:-$(date +%Y-%m-%d)}
 OUT_ROOT=${OUT_ROOT:-"results/pipeline"}
 CONFIGS_DIR=${CONFIGS_DIR:-"configs/tuned"}
-LOG_DIR="slurm/${DATE}/pipeline_${SUITE}"
+SUITE_SAFE="${SUITE//\//_}"
+LOG_DIR="slurm/${DATE}/pipeline_${SUITE_SAFE}"
 mkdir -p "$LOG_DIR"
 
 # Resolve Python interpreter for suite
@@ -61,11 +62,11 @@ else
     fi
 fi
 
-# Query suite env lists from suite_registry.py (single source of truth)
+# Query suite env & algo lists from suite_registry.py (single source of truth)
 TUNE_ENVS=${TUNE_ENVS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').tune_envs))")}
 EVAL_ENVS=${EVAL_ENVS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').eval_envs))")}
-STAGE1_ALGOS=${STAGE1_ALGOS:-"td_0 e_0_v_aux td_lambda e_lambda_v_aux"}
-STAGE2_ALGOS=${STAGE2_ALGOS:-"td_0 e_0_v_aux td_lambda e_lambda_v_aux mc bsmc_v_aux e_0_rot_gated e_lambda_rot_gated"}
+STAGE1_ALGOS=${STAGE1_ALGOS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').stage1_algos))")}
+STAGE2_ALGOS=${STAGE2_ALGOS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').stage2_algos))")}
 GPU_GRES=${GPU_GRES:-auto}
 CPUS_GPU=${CPUS_GPU:-2}
 
@@ -76,7 +77,7 @@ case "$SUITE" in
         TIME_S2=${TIME_S2:-"01:00:00"}
         MEM_GPU=${MEM_GPU:-"16G"}
         ;;
-    minatar|minatar_pooled)
+    minatar|minatar_pooled|pqn/minatar)
         TIME_S1=${TIME_S1:-"06:00:00"}
         TIME_S2=${TIME_S2:-"04:00:00"}
         MEM_GPU=${MEM_GPU:-"20G"}
@@ -156,7 +157,7 @@ if [ "$STAGE2_ONLY" = "0" ]; then
         GRES=$(get_env_gres "$ENV_NAME")
         for ALGO in $STAGE1_ALGOS; do
             JID=$(run_sbatch \
-                --job-name="s1_${SUITE}_${ENV_NAME}_${ALGO}" \
+                --job-name="s1_${SUITE_SAFE}_${ENV_NAME}_${ALGO}" \
                 --time="$TIME_S1" \
                 --cpus-per-task="$CPUS_GPU" \
                 --mem="$MEM_GPU" \
@@ -173,10 +174,10 @@ if [ "$STAGE2_ONLY" = "0" ]; then
 
     S1_DEP=$(IFS=:; echo "${S1_JIDS[*]}")
 
-    SELECT_ALGOS=${SELECT_ALGOS:-"td_0 e_0_v_aux td_lambda e_lambda_v_aux"}
+    SELECT_ALGOS=${SELECT_ALGOS:-"$STAGE1_ALGOS"}
     echo "=== Submitting Config Selection (afterok:${S1_DEP}) ==="
     SELECT_JID=$(run_sbatch \
-        --job-name="sel_${SUITE}" \
+        --job-name="sel_${SUITE_SAFE}" \
         --partition=compsci \
         --cpus-per-task=2 \
         --mem=16G \
@@ -197,7 +198,7 @@ S2_JIDS=()
 for ENV_NAME in $EVAL_ENVS; do
     GRES=$(get_env_gres "$ENV_NAME")
     JID=$(run_sbatch \
-        --job-name="s2_${SUITE}_${ENV_NAME}" \
+        --job-name="s2_${SUITE_SAFE}_${ENV_NAME}" \
         --time="$TIME_S2" \
         --cpus-per-task="$CPUS_GPU" \
         --mem="$MEM_GPU" \
@@ -216,7 +217,7 @@ S2_DEP=$(IFS=:; echo "${S2_JIDS[*]}")
 
 echo "=== Submitting Stage 2 Consolidation & Cross-Suite CSV Export (afterany:${S2_DEP}) ==="
 POST_JID=$(run_sbatch \
-    --job-name="plot_${SUITE}" \
+    --job-name="plot_${SUITE_SAFE}" \
     --partition=compsci \
     --cpus-per-task=2 \
     --mem=16G \

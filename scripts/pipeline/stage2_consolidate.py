@@ -72,7 +72,7 @@ def _load_consolidated_pickle(pkl_path: str) -> dict[str, Any]:
         return pickle.load(f)
 
 
-def export_cross_suite_csv(suite: str, stage2_root: str) -> str:
+def export_cross_suite_csv(suite: str, stage2_root: str, reference_method: str = "td_lambda") -> str:
     global_pkl = os.path.join(stage2_root, "global", "data", "sweep_metrics_all.pkl")
     per_lam_pkl = os.path.join(stage2_root, "per_lambda", "data", "sweep_metrics_all.pkl")
 
@@ -89,9 +89,9 @@ def export_cross_suite_csv(suite: str, stage2_root: str) -> str:
             # Reference baselines for relative ratios
             ref_td_lam_auc = float("nan")
             ref_td_lam_fin = float("nan")
-            if "td_lambda" in global_runs.get(env, {}) and "global" in global_runs[env]["td_lambda"]:
-                ref_td_lam_auc = float(global_runs[env]["td_lambda"]["global"]["auc_mean"])
-                ref_td_lam_fin = float(global_runs[env]["td_lambda"]["global"]["final_mean"])
+            if reference_method in global_runs.get(env, {}) and "global" in global_runs[env][reference_method]:
+                ref_td_lam_auc = float(global_runs[env][reference_method]["global"]["auc_mean"])
+                ref_td_lam_fin = float(global_runs[env][reference_method]["global"]["final_mean"])
 
             ref_td0_auc = float("nan")
             if "td_0" in global_runs.get(env, {}) and "global" in global_runs[env]["td_0"]:
@@ -191,14 +191,14 @@ def main() -> None:
 
     global_root = os.path.join(stage2_root, "global")
     if os.path.isdir(global_root):
-        global_methods = list(args.algos) if args.algos else _discover_methods(global_root, TUNED_BASE_ALGOS)
+        global_methods = list(args.algos) if args.algos else _discover_methods(global_root, list(spec.stage2_algos))
         print(f"\n[Consolidate Global | {args.suite}] methods={global_methods}")
         consolidate_standardized_sweep(
             out_dir=global_root,
             method_keys=global_methods,
             suite_title=spec.title,
             reference_method=spec.reference_method,
-            is_v_ppo=True,
+            is_v_ppo=spec.is_v_ppo,
             all_pairs=args.all_pairs,
         )
 
@@ -206,18 +206,19 @@ def main() -> None:
     if os.path.isdir(per_lam_root):
         pl_pkls = glob.glob(os.path.join(per_lam_root, "*", "data", "sweep_metrics_all.pkl"))
         if pl_pkls:
-            pl_methods = _discover_methods(per_lam_root, ["td_lambda", "e_lambda_v_aux"])
+            pl_default = [m for m in spec.stage2_algos if _method_lambda_key(m) is not None]
+            pl_methods = _discover_methods(per_lam_root, pl_default)
             print(f"\n[Consolidate Per-λ | {args.suite}] methods={pl_methods}")
             consolidate_standardized_sweep(
                 out_dir=per_lam_root,
                 method_keys=pl_methods,
                 suite_title=f"{spec.title} (Per-λ)",
                 reference_method=spec.reference_method,
-                is_v_ppo=True,
+                is_v_ppo=spec.is_v_ppo,
                 all_pairs=args.all_pairs,
             )
 
-    export_cross_suite_csv(args.suite, stage2_root)
+    export_cross_suite_csv(args.suite, stage2_root, reference_method=spec.reference_method)
 
 
 if __name__ == "__main__":

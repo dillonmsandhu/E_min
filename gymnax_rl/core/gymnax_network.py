@@ -37,6 +37,8 @@ NON_AUX_CRITICS = (
     "e_0_dir_marg",
     "fitted",
     "ppo",
+    "pqn",
+    "q_lambda",
     "sarsa",
     "sarsa_lambda",
     "sarsa_0",

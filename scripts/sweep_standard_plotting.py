@@ -52,6 +52,11 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#64748b",
         "ls": "-.",
     },
+    "pqn": {
+        "label": "PQN (Q(λ))",
+        "color": "#0f172a",
+        "ls": "-",
+    },
     "sarsa_lambda": {
         "label": "SARSA(λ)",
         "color": "#2563eb",

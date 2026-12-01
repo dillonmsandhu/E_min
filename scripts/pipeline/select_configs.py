@@ -206,8 +206,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--max_grad_norm",
         type=float,
-        default=1.0,
-        help="Restrict selection to this MAX_GRAD_NORM (default: 1.0; pass <=0 to allow all)",
+        default=None,
+        help="Restrict selection to this MAX_GRAD_NORM (defaults to spec.default_select_max_grad_norm; pass <=0 to allow all)",
     )
     p.add_argument("--out_root", type=str, default="results/pipeline")
     p.add_argument("--configs_dir", type=str, default="configs/tuned")
@@ -218,7 +218,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = build_arg_parser().parse_args()
     spec = get_suite_spec(args.suite)
-    algos = list(args.algos) if args.algos else list(TUNED_BASE_ALGOS)
+    algos = list(args.algos) if args.algos else list(spec.stage1_algos)
     lambdas = list(args.lambdas) if args.lambdas else list(spec.lambdas)
 
     merged_runs = load_stage1_runs(args.out_root, args.suite)
@@ -255,7 +255,8 @@ def main() -> None:
     per_lambda_rows: list[str] = []
     full_leaderboard_sections: list[str] = []
 
-    filter_gn = float(args.max_grad_norm) if args.max_grad_norm is not None and args.max_grad_norm > 0 else None
+    raw_gn = args.max_grad_norm if args.max_grad_norm is not None else spec.default_select_max_grad_norm
+    filter_gn = float(raw_gn) if raw_gn is not None and raw_gn > 0 else None
 
     for algo in algos:
         # Global winners for TD(λ) and E(λ) restrict strictly to bootstrapped λ < 1.0;
