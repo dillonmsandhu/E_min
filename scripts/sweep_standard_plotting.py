@@ -42,6 +42,26 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#0891b2",
         "ls": "--",
     },
+    "tdc_0": {
+        "label": "TDC(0)",
+        "color": "#b45309",
+        "ls": "--",
+    },
+    "tdc_lambda": {
+        "label": "TDC(λ)",
+        "color": "#d97706",
+        "ls": "-",
+    },
+    "tdrc_0": {
+        "label": "TDRC(0)",
+        "color": "#be123c",
+        "ls": "--",
+    },
+    "tdrc_lambda": {
+        "label": "TDRC(λ)",
+        "color": "#e11d48",
+        "ls": "-",
+    },
     "mc": {
         "label": "MC (λ=1)",
         "color": "#475569",
@@ -706,17 +726,26 @@ def generate_standardized_suite(
     reference_method: str,
     pairwise_pairs: list[tuple[str, str]] | None = None,
     all_pairs: bool = False,
+    include_per_env_plots: bool = False,
+    include_pairwise_plots: bool = False,
+    include_per_lambda_plots: bool = True,
 ) -> None:
     """
-    Produces standardized data/, tables/, and plots/ (default vs tuned learning curves,
-    championship profile, and pairwise comparisons) from consolidated all_runs[env][method][tag].
+    Produces standardized data/, tables/, and plots/ (all-env learning curves,
+    championship profile, head-to-head, diagnostics, and optional per-env/pairwise/per-lambda plots)
+    from consolidated all_runs[env][method][tag].
     """
     plots_dir = os.path.join(out_dir, "plots")
     pairwise_dir = os.path.join(plots_dir, "pairwise")
     per_env_dir = os.path.join(plots_dir, "per_env")
     tables_dir = os.path.join(out_dir, "tables")
     data_dir = os.path.join(out_dir, "data")
-    for d in (plots_dir, pairwise_dir, per_env_dir, tables_dir, data_dir):
+    dirs_to_create = [plots_dir, tables_dir, data_dir]
+    if include_pairwise_plots or all_pairs:
+        dirs_to_create.append(pairwise_dir)
+    if include_per_env_plots:
+        dirs_to_create.append(per_env_dir)
+    for d in dirs_to_create:
         os.makedirs(d, exist_ok=True)
 
     envs = sorted(all_runs.keys())
@@ -860,13 +889,19 @@ def generate_standardized_suite(
             win_rows.append(row)
         f.write(pd.DataFrame(win_rows).to_markdown(index=False) + "\n")
 
-    # All-method learning curves (Default vs Tuned, and Tuned-only)
-    _plot_learning_curve_grid(
-        all_runs, envs, method_keys, per_env_best_tags, batch_sizes,
-        f"{suite_title} — Default (Dashed) vs. Tuned (Solid)",
-        os.path.join(plots_dir, "learning_curves_default_vs_tuned_all"),
-        include_default=True,
+    # All-method learning curves (Default vs Tuned only when "default" tag exists, plus Tuned-only)
+    has_default = any(
+        "default" in all_runs[env].get(m_key, {})
+        for env in envs
+        for m_key in method_keys
     )
+    if has_default:
+        _plot_learning_curve_grid(
+            all_runs, envs, method_keys, per_env_best_tags, batch_sizes,
+            f"{suite_title} — Default (Dashed) vs. Tuned (Solid)",
+            os.path.join(plots_dir, "learning_curves_default_vs_tuned_all"),
+            include_default=True,
+        )
     _plot_learning_curve_grid(
         all_runs, envs, method_keys, per_env_best_tags, batch_sizes,
         f"{suite_title} — Best Tuned per Environment",
@@ -874,32 +909,34 @@ def generate_standardized_suite(
         include_default=False,
     )
 
-    # Per-environment learning curve plots
-    for env in envs:
-        _plot_learning_curve_grid(
-            all_runs, [env], method_keys, per_env_best_tags, batch_sizes,
-            f"{suite_title}: {ENV_TITLES.get(env, env)} (Default vs. Tuned)",
-            os.path.join(per_env_dir, f"learning_curves_{env}"),
-            include_default=True,
-        )
+    # Optional per-environment learning curve plots
+    if include_per_env_plots:
+        for env in envs:
+            _plot_learning_curve_grid(
+                all_runs, [env], method_keys, per_env_best_tags, batch_sizes,
+                f"{suite_title}: {ENV_TITLES.get(env, env)} (Default vs. Tuned)",
+                os.path.join(per_env_dir, f"learning_curves_{env}"),
+                include_default=True,
+            )
 
-    # Pairwise learning curves
-    if all_pairs:
-        pairs_to_plot = list(itertools.combinations(method_keys, 2))
-    elif pairwise_pairs is not None:
-        pairs_to_plot = [(a, b) for a, b in pairwise_pairs if a in method_keys and b in method_keys]
-    else:
-        pairs_to_plot = list(itertools.combinations(method_keys, 2))
+    # Optional pairwise learning curves
+    if include_pairwise_plots or all_pairs:
+        if all_pairs:
+            pairs_to_plot = list(itertools.combinations(method_keys, 2))
+        elif pairwise_pairs is not None:
+            pairs_to_plot = [(a, b) for a, b in pairwise_pairs if a in method_keys and b in method_keys]
+        else:
+            pairs_to_plot = list(itertools.combinations(method_keys, 2))
 
-    for a_key, b_key in pairs_to_plot:
-        a_lbl = get_algo_meta(a_key)["label"]
-        b_lbl = get_algo_meta(b_key)["label"]
-        _plot_learning_curve_grid(
-            all_runs, envs, [a_key, b_key], per_env_best_tags, batch_sizes,
-            f"{suite_title}: {a_lbl} vs. {b_lbl} (Default & Tuned)",
-            os.path.join(pairwise_dir, f"{a_key}_vs_{b_key}_default_vs_tuned"),
-            include_default=True,
-        )
+        for a_key, b_key in pairs_to_plot:
+            a_lbl = get_algo_meta(a_key)["label"]
+            b_lbl = get_algo_meta(b_key)["label"]
+            _plot_learning_curve_grid(
+                all_runs, envs, [a_key, b_key], per_env_best_tags, batch_sizes,
+                f"{suite_title}: {a_lbl} vs. {b_lbl} (Default & Tuned)",
+                os.path.join(pairwise_dir, f"{a_key}_vs_{b_key}_default_vs_tuned"),
+                include_default=True,
+            )
 
     # Q1 & Q2: Focused sampling comparison tables & chart (Q-PPO)
     if "e_0_v_aux" in method_keys and "e_0_bilinear" in method_keys:
@@ -930,21 +967,6 @@ def generate_standardized_suite(
         plots_dir=plots_dir,
     )
 
-    # Q3: E(lambda) vs BSMC (v_aux) at matched MC weight (same lambda)
-    bsmc_v_key = "bsmc_v_aux" if "bsmc_v_aux" in method_keys else (
-        "bsmc_bilinear_v_aux" if "bsmc_bilinear_v_aux" in method_keys else None
-    )
-    if "e_lambda_v_aux" in method_keys and bsmc_v_key is not None:
-        _generate_q3_matched_lambda_comparison(
-            all_runs=all_runs,
-            envs=envs,
-            e_key="e_lambda_v_aux",
-            bsmc_key=bsmc_v_key,
-            suite_title=suite_title,
-            plots_dir=plots_dir,
-            tables_dir=tables_dir,
-        )
-
     # Q3 (Fixed E vs Baseline): Is there a fixed E algo that always or often beats TD/SARSA?
     if reference_method in method_keys:
         _generate_head_to_head_vs_baseline_suite(
@@ -957,15 +979,15 @@ def generate_standardized_suite(
             plots_dir=plots_dir,
             tables_dir=tables_dir,
         )
-        # Q4 & Q5: Per-lambda head-to-head vs Baseline (TD(lambda) / SARSA(lambda))
-        _generate_per_lambda_head_to_head_suite(
+
+    # Per-lambda matched comparisons (q3_elambda_vs_bsmc_matched_lambda, per_lambda_head_to_head, per_lambda_wtl_vs_baseline)
+    if include_per_lambda_plots:
+        generate_per_lambda_suite(
             all_runs=all_runs,
-            envs=envs,
             method_keys=method_keys,
-            ref_key=reference_method,
+            out_dir=out_dir,
             suite_title=suite_title,
-            plots_dir=plots_dir,
-            tables_dir=tables_dir,
+            reference_method=reference_method,
         )
 
     # Q6: BSMC regime comparison relative to E(0) and E(lambda)
@@ -1007,6 +1029,58 @@ def generate_standardized_suite(
         get_algo_meta=get_algo_meta,
         env_titles=ENV_TITLES,
     )
+
+
+def generate_per_lambda_suite(
+    all_runs: dict[str, dict[str, dict[str, Any]]],
+    method_keys: list[str],
+    out_dir: str,
+    suite_title: str,
+    reference_method: str,
+) -> None:
+    """
+    Generates ONLY the matched-lambda comparison plots and tables into out_dir/{plots,tables}:
+      - plots/per_lambda_head_to_head.{png,pdf}
+      - plots/per_lambda_wtl_vs_baseline.{png,pdf}
+      - tables/per_lambda_head_to_head_vs_baseline.{md,tex}
+      - plots/q3_elambda_vs_bsmc_matched_lambda.{png,pdf}
+      - tables/q3_elambda_vs_bsmc_matched_lambda.{md,tex,png,pdf}
+    """
+    plots_dir = os.path.join(out_dir, "plots")
+    tables_dir = os.path.join(out_dir, "tables")
+    os.makedirs(plots_dir, exist_ok=True)
+    os.makedirs(tables_dir, exist_ok=True)
+
+    envs = sorted(all_runs.keys())
+    if not envs:
+        return
+
+    # Q3: E(lambda) vs BSMC (v_aux) at matched MC weight (same lambda)
+    bsmc_v_key = "bsmc_v_aux" if "bsmc_v_aux" in method_keys else (
+        "bsmc_bilinear_v_aux" if "bsmc_bilinear_v_aux" in method_keys else None
+    )
+    if "e_lambda_v_aux" in method_keys and bsmc_v_key is not None:
+        _generate_q3_matched_lambda_comparison(
+            all_runs=all_runs,
+            envs=envs,
+            e_key="e_lambda_v_aux",
+            bsmc_key=bsmc_v_key,
+            suite_title=suite_title,
+            plots_dir=plots_dir,
+            tables_dir=tables_dir,
+        )
+
+    # Q4 & Q5: Per-lambda head-to-head vs Baseline (TD(lambda) / SARSA(lambda))
+    if reference_method in method_keys:
+        _generate_per_lambda_head_to_head_suite(
+            all_runs=all_runs,
+            envs=envs,
+            method_keys=method_keys,
+            ref_key=reference_method,
+            suite_title=suite_title,
+            plots_dir=plots_dir,
+            tables_dir=tables_dir,
+        )
 
 
 def _save_pairwise_comparison_table(

@@ -92,13 +92,23 @@ def _discover_stage2_pickles(stage2_root: str, mode: str) -> list[str]:
     if mode not in ("global", "per_lambda"):
         raise ValueError(f"Unsupported mode '{mode}'; expected 'global' or 'per_lambda'")
 
-    flat_pkls = sorted(glob.glob(os.path.join(stage2_root, "data", "per_env", f"*_{mode}.pkl")))
-    if flat_pkls:
-        return flat_pkls
-
+    # Merge legacy and flat per-env pickles by env name (preferring newer flat layout
+    # whenever both exist for the same environment) so partial re-runs never drop envs.
+    by_env: dict[str, str] = {}
     legacy_pkls = sorted(glob.glob(os.path.join(stage2_root, mode, "*", "data", "sweep_metrics_all.pkl")))
-    if legacy_pkls:
-        return legacy_pkls
+    for p in legacy_pkls:
+        env_name = os.path.basename(os.path.dirname(os.path.dirname(p)))
+        by_env[env_name] = p
+
+    suffix = f"_{mode}.pkl"
+    flat_pkls = sorted(glob.glob(os.path.join(stage2_root, "data", "per_env", f"*{suffix}")))
+    for p in flat_pkls:
+        fname = os.path.basename(p)
+        env_name = fname[: -len(suffix)]
+        by_env[env_name] = p
+
+    if by_env:
+        return [by_env[k] for k in sorted(by_env.keys())]
 
     if mode == "global":
         for candidate in (

@@ -4,8 +4,8 @@ scripts/pipeline/select_configs.py
 
 Stage 1 -> Stage 2 bridge: reads all Stage 1 tuning pickles for a suite,
 selects ONE global winning hyperparameter configuration per algorithm
-(maximizing suite-wide IQM of normalized AUC return), and also selects
-per-lambda global winners for `td_lambda` and `e_lambda`.
+(maximizing suite-wide Mean of normalized AUC return, tie-break IQM),
+and also selects per-lambda global winners for `td_lambda` and `e_lambda`.
 
 Writes JSON configs to:
   <configs_dir>/<suite>/<algo>.json
@@ -174,7 +174,7 @@ def rank_all_tags(
             }
         )
 
-    ranked.sort(key=lambda e: (e["iqm_norm_auc"], e["mean_norm_auc"]), reverse=True)
+    ranked.sort(key=lambda e: (e["mean_norm_auc"], e["iqm_norm_auc"]), reverse=True)
     return ranked
 
 
@@ -244,7 +244,7 @@ def main() -> None:
         "",
         f"- **Generated:** `{now_iso}`",
         f"- **Tuning Envs ({len(present_envs)}):** `{', '.join(present_envs)}`",
-        "- **Selection Metric:** Suite-wide IQM of normalized AUC return (tie-break: Mean normalized AUC)",
+        "- **Selection Metric:** Suite-wide Mean of normalized AUC return (tie-break: IQM normalized AUC)",
         "",
         "## Global Winners (1 Config per Algorithm)",
         "",
@@ -294,7 +294,7 @@ def main() -> None:
         for target_path in (out_path, os.path.join(mirror_cfg_dir, os.path.basename(out_path))):
             with open(target_path, "w") as f:
                 json.dump(payload, f, indent=2, sort_keys=True)
-        print(f"[Selected] {out_path} -> {winner['tag']} (IQM={winner['iqm_norm_auc']:.4f})")
+        print(f"[Selected] {out_path} -> {winner['tag']} (Mean={winner['mean_norm_auc']:.4f}, IQM={winner['iqm_norm_auc']:.4f})")
         summary_lines.append(
             f"| `{algo}` | `{winner['tag']}` | `{winner['params']}` | "
             f"{winner['iqm_norm_auc']:.4f} | {winner['mean_norm_auc']:.4f} |"
@@ -330,7 +330,7 @@ def main() -> None:
                 for target_path in (l_path, os.path.join(mirror_cfg_dir, os.path.basename(l_path))):
                     with open(target_path, "w") as f:
                         json.dump(l_payload, f, indent=2, sort_keys=True)
-                print(f"[Selected] {l_path} -> {lw['tag']} (IQM={lw['iqm_norm_auc']:.4f})")
+                print(f"[Selected] {l_path} -> {lw['tag']} (Mean={lw['mean_norm_auc']:.4f}, IQM={lw['iqm_norm_auc']:.4f})")
                 per_lambda_rows.append(
                     f"| `{algo}` | `{lmb:g}` | `{lw['tag']}` | `{lw['params']}` | "
                     f"{lw['iqm_norm_auc']:.4f} | {lw['mean_norm_auc']:.4f} |"
@@ -338,7 +338,7 @@ def main() -> None:
 
         # Build full ranked leaderboard of ALL options tuned for this algo
         sec_lines = [
-            f"### `{algo}` — All Tuned Options ({len(ranked_all)} configs, ranked by Suite IQM)",
+            f"### `{algo}` — All Tuned Options ({len(ranked_all)} configs, ranked by Suite Mean)",
             "",
             "| Rank | Status | Tag | Params | Suite IQM (Norm) | Suite Mean (Norm) |",
             "|:---:|:---|:---|:---|:---:|:---:|",
@@ -384,7 +384,7 @@ def main() -> None:
             for target_path in (mc_path, os.path.join(mirror_cfg_dir, os.path.basename(mc_path))):
                 with open(target_path, "w") as f:
                     json.dump(mc_payload, f, indent=2, sort_keys=True)
-            print(f"[Selected] {mc_path} -> {mc_winner['tag']} (IQM={mc_winner['iqm_norm_auc']:.4f})")
+            print(f"[Selected] {mc_path} -> {mc_winner['tag']} (Mean={mc_winner['mean_norm_auc']:.4f}, IQM={mc_winner['iqm_norm_auc']:.4f})")
             summary_lines.append(
                 f"| `mc` | `{mc_winner['tag']}` | `{mc_params}` | "
                 f"{mc_winner['iqm_norm_auc']:.4f} | {mc_winner['mean_norm_auc']:.4f} |"

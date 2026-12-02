@@ -355,15 +355,20 @@ def consolidate_standardized_sweep(
     is_v_ppo: bool,
     save_dir: str | None = None,
     all_pairs: bool = False,
-) -> None:
-    env_pickles = sorted(glob.glob(os.path.join(out_dir, "*", "data", "sweep_metrics_all.pkl")))
-    if not env_pickles:
-        single_pkl = os.path.join(out_dir, "data", "sweep_metrics_all.pkl")
-        if os.path.exists(single_pkl):
-            env_pickles = [single_pkl]
+    include_per_env_plots: bool = False,
+    include_pairwise_plots: bool = False,
+    include_per_lambda_plots: bool = True,
+    env_pickles: list[str] | None = None,
+) -> dict[str, Any]:
+    if env_pickles is None:
+        env_pickles = sorted(glob.glob(os.path.join(out_dir, "*", "data", "sweep_metrics_all.pkl")))
+        if not env_pickles:
+            single_pkl = os.path.join(out_dir, "data", "sweep_metrics_all.pkl")
+            if os.path.exists(single_pkl):
+                env_pickles = [single_pkl]
     if not env_pickles:
         print(f"[Warning] No sweep_metrics_all.pkl found under {out_dir}")
-        return
+        return {}
 
     consolidated_runs: dict[str, Any] = {}
     timesteps: dict[str, int] = {}
@@ -381,7 +386,7 @@ def consolidate_standardized_sweep(
 
     if not consolidated_runs:
         print("No valid runs loaded. Exiting.")
-        return
+        return {}
 
     target_dir = save_dir if save_dir else out_dir
     cons_data_dir = os.path.join(target_dir, "data")
@@ -423,4 +428,8 @@ def consolidate_standardized_sweep(
         reference_method=reference_method,
         pairwise_pairs=pairs,
         all_pairs=all_pairs,
+        include_per_env_plots=include_per_env_plots,
+        include_pairwise_plots=include_pairwise_plots,
+        include_per_lambda_plots=include_per_lambda_plots,
     )
+    return consolidated_runs
