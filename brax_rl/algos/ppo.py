@@ -87,11 +87,14 @@ def make_train(config):
         gae_lambda = config.get("ACTOR_GAE_LAMBDA", config["GAE_LAMBDA"])
         target_lambda = get_critic_target_lambda(config)
         is_tdrc = c_type in ("tdrc_0", "tdc_0", "tdrc_lambda", "tdc_lambda")
-        uses_seq_minibatch = c_type in ("tdrc_lambda", "tdc_lambda")
+        uses_seq_minibatch = (
+            c_type in ("tdrc_lambda", "tdc_lambda", "e_lambda_exact")
+            or bool(config.get("FORCE_TRAJ_MINIBATCH", False))
+        )
         uses_aux = is_tdrc or (
             c_type in [
                 "e_0", "e0", "e", "sampled_e", "surgical_v_aux", "surgical",
-                "e_lambda", "elambda", "e_geometric",
+                "e_lambda", "e_lambda_exact", "elambda", "e_geometric",
                 "bsmc", "bsmc_v_aux",
             ]
             and e_variant in ["aux", "e_aux"]

@@ -93,7 +93,7 @@ def get_critic_target_lambda(config: dict) -> float:
         "e_0", "e_0_q", "e_0_basic", "e_basic", "e_0_biased", "e_biased", "e0", "e",
         "e_0_v_aux", "e_0_bilinear",
         "sampled_e", "surgical_v_aux", "surgical",
-        "e_lambda", "e_lambda_q", "e_lambda_v_aux", "elambda", "e_geometric",
+        "e_lambda", "e_lambda_q", "e_lambda_v_aux", "e_lambda_exact", "elambda", "e_geometric",
         "bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux",
         "e_inner", "e_bilinear", "e_double", "e_dirichlet_double", "e_dir_double", "double_e_dirichlet", "e_min",
     ]:
@@ -1350,6 +1350,112 @@ def tdrc_lambda_critic_loss_fn(
     }
 
 
+def e_lambda_exact_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """
+    Exact-scan E(lambda) (v_aux) critic loss on full-trajectory minibatches of shape (T, B_mb, ...).
+    Analytically integrates out the geometric lookahead K ~ Geom(1 - gamma * lambda) using:
+      1. Reverse jax.lax.scan for the forward branch: live delta^lambda (exact expectation of e_t - tilde_gamma * e_{t+K+1})
+      2. Forward jax.lax.scan for the backward adjoint branch:
+             B_u = (1 - done_{u-1}) * (e_aux_{u-1} + gamma * lambda * B_{u-1})
+             W_u = (1 - done_{u-1}) * (1 + gamma * lambda * W_{u-1})
+         yielding exact backward gradient coefficient:
+             rot_omega * gamma * (1 - lambda) * (B_u - W_u * e_aux_u) * grad v_theta(s_u).
+    Mathematically identical in expectation over K to e_lambda_geometric_critic_loss_fn (variant='aux'),
+    with zero geometric-jump sampling variance and identical trajectory minibatching to TDRC(lambda).
+    """
+    full_params = {"params": {**actor_params, **critic_params}}
+    sg = jax.lax.stop_gradient
+
+    gamma = config["GAMMA"]
+    lmbda = config["E_LAMBDA"]
+    rot_omega = config["ROT_OMEGA"]
+    aux_coef = config["AUX_VF_COEF"]
+    vf_coef = config["VF_COEF"]
+    gl = gamma * lmbda
+
+    v, v_aux = network.apply(full_params, traj_batch.obs, method=network.both)
+    timeout_next_v = network.apply(full_params, traj_batch.next_obs, method=network.value)
+    if timeout_next_v.ndim > traj_batch.reward.ndim:
+        timeout_next_v = timeout_next_v.squeeze(-1)
+
+    is_timeout = traj_batch.is_timeout > 0.5
+    done = traj_batch.done > 0.5
+    true_terminal = done & ~is_timeout
+
+    regular_next_v = jnp.concatenate([v[1:], timeout_next_v[-1:]], axis=0)
+    v_next = jnp.where(is_timeout, timeout_next_v, regular_next_v)
+
+    bootstrap_mask = 1.0 - true_terminal.astype(jnp.float32)
+    boundary_mask = 1.0 - done.astype(jnp.float32)
+
+    # 1. Forward branch: exact reverse scan for live delta^lambda
+    #    grad_{v_t} [0.5 * (v_t - sg(v_t + delta_lambda_t))^2] = -delta_lambda_t
+    delta_1step = traj_batch.reward + gamma * bootstrap_mask * v_next - v
+
+    def _scan_fwd_delta(next_dl, step_data):
+        d_t, b_mask = step_data
+        dl_t = d_t + gl * b_mask * next_dl
+        return dl_t, dl_t
+
+    _, delta_lambda = jax.lax.scan(
+        _scan_fwd_delta,
+        jnp.zeros_like(delta_1step[0]),
+        (delta_1step, boundary_mask),
+        reverse=True,
+        unroll=16,
+    )
+    fwd_loss = 0.5 * jnp.mean(jnp.square(v - sg(v + delta_lambda)))
+
+    # 2. Backward adjoint branch: exact forward scan over all predecessor states t < u
+    #    Severed at done[u-1] so traces never cross episode boundaries.
+    e_aux = sg(v_aux - v)
+    prev_boundary_mask = jnp.concatenate(
+        [jnp.zeros_like(boundary_mask[:1]), boundary_mask[:-1]], axis=0
+    )
+    prev_e_aux = jnp.concatenate(
+        [jnp.zeros_like(e_aux[:1]), e_aux[:-1]], axis=0
+    )
+
+    def _scan_bwd_trace(carry, step_data):
+        b_prev, w_prev = carry
+        m_u, e_prev_u = step_data
+        b_u = m_u * (e_prev_u + gl * b_prev)
+        w_u = m_u * (1.0 + gl * w_prev)
+        return (b_u, w_u), (b_u, w_u)
+
+    init_bw = (jnp.zeros_like(e_aux[0]), jnp.zeros_like(e_aux[0]))
+    _, (B_trace, W_trace) = jax.lax.scan(
+        _scan_bwd_trace,
+        init_bw,
+        (prev_boundary_mask, prev_e_aux),
+        reverse=False,
+        unroll=16,
+    )
+    bwd_coeff = sg(rot_omega * gamma * (1.0 - lmbda) * (B_trace - W_trace * e_aux))
+    bwd_loss = jnp.mean(bwd_coeff * v)
+
+    # 3. Auxiliary value head regression loss (identical to geometric E(lambda))
+    aux_loss = compute_aux_head_loss(v_aux, traj_batch.aux_targets, aux_coef=aux_coef)
+
+    value_loss = fwd_loss + bwd_loss + aux_loss
+    scaled_loss = vf_coef * value_loss
+
+    return scaled_loss, {
+        "val_loss": value_loss,
+        "fwd_loss": fwd_loss,
+        "bwd_loss": bwd_loss,
+        "aux_mc_loss": aux_loss,
+        "delta_mag": jnp.mean(jnp.abs(delta_lambda)),
+    }
+
+
 SPLIT_CRITIC_LOSS_FNS = {
     "fitted": ppo_critic_loss_fn,
     "fitted_td0": ppo_critic_loss_fn,
@@ -1372,6 +1478,7 @@ SPLIT_CRITIC_LOSS_FNS = {
     "surgical_v_aux": e_0_critic_loss_fn,
     "surgical": e_0_critic_loss_fn,
     "e_lambda": e_lambda_geometric_critic_loss_fn,
+    "e_lambda_exact": e_lambda_exact_critic_loss_fn,
     "e_geometric": e_lambda_geometric_critic_loss_fn,
     "elambda": e_lambda_geometric_critic_loss_fn,
     "bsmc": bsmc_critic_loss_fn,
