@@ -152,7 +152,8 @@ def main() -> None:
                 all_runs[env][algo][tag] = res
                 print(
                     f"  {tag:36s} | AUC={res['auc_mean']:8.2f} ± {res['auc_std']:6.2f} "
-                    f"| Fin={res['final_mean']:8.2f} ({res['elapsed_time']:.1f}s)"
+                    f"| Fin={res['final_mean']:8.2f} "
+                    f"({res['train_time']:.1f}s train, {res['compile_time']:.1f}s jit, {res['sps']:,.0f} SPS)"
                 )
 
                 with open(pkl_path, "wb") as f:

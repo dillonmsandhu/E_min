@@ -121,21 +121,28 @@ def main() -> None:
         bs = int(base_cfg["NUM_ENVS"]) * int(base_cfg["NUM_STEPS"])
         compiled_cache: dict = {}
 
-        global_dir = os.path.join(args.out_root, args.suite, "stage2_eval", "global", env, "data")
-        per_lam_dir = os.path.join(args.out_root, args.suite, "stage2_eval", "per_lambda", env, "data")
-        os.makedirs(global_dir, exist_ok=True)
-        os.makedirs(per_lam_dir, exist_ok=True)
-        global_pkl = os.path.join(global_dir, "sweep_metrics_all.pkl")
-        per_lam_pkl = os.path.join(per_lam_dir, "sweep_metrics_all.pkl")
+        stage2_root = os.path.join(args.out_root, args.suite, "stage2_eval")
+        per_env_data_dir = os.path.join(stage2_root, "data", "per_env")
+        os.makedirs(per_env_data_dir, exist_ok=True)
+        global_pkl = os.path.join(per_env_data_dir, f"{env}_global.pkl")
+        per_lam_pkl = os.path.join(per_env_data_dir, f"{env}_per_lambda.pkl")
+        legacy_global_pkl = os.path.join(stage2_root, "global", env, "data", "sweep_metrics_all.pkl")
+        legacy_per_lam_pkl = os.path.join(stage2_root, "per_lambda", env, "data", "sweep_metrics_all.pkl")
 
         if (not args.overwrite) and os.path.exists(global_pkl):
             with open(global_pkl, "rb") as f:
+                global_runs = pickle.load(f).get("runs", {})
+        elif (not args.overwrite) and os.path.exists(legacy_global_pkl):
+            with open(legacy_global_pkl, "rb") as f:
                 global_runs = pickle.load(f).get("runs", {})
         else:
             global_runs = {}
 
         if (not args.overwrite) and os.path.exists(per_lam_pkl):
             with open(per_lam_pkl, "rb") as f:
+                per_lam_runs = pickle.load(f).get("runs", {})
+        elif (not args.overwrite) and os.path.exists(legacy_per_lam_pkl):
+            with open(legacy_per_lam_pkl, "rb") as f:
                 per_lam_runs = pickle.load(f).get("runs", {})
         else:
             per_lam_runs = {}
@@ -188,7 +195,8 @@ def main() -> None:
             print(
                 f"  [{algo:18s} | {label:10s}] "
                 f"AUC={res['auc_mean']:8.2f} ± {res['auc_std']:6.2f} "
-                f"| Fin={res['final_mean']:8.2f} ({res['elapsed_time']:.1f}s)"
+                f"| Fin={res['final_mean']:8.2f} "
+                f"({res['train_time']:.1f}s train, {res['compile_time']:.1f}s jit, {res['sps']:,.0f} SPS)"
             )
             return res
 

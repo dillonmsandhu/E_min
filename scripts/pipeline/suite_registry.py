@@ -660,29 +660,45 @@ def run_candidate_chunked(
     n_seeds = int(seed_keys.shape[0])
     chunk = max(1, min(int(seed_chunk_size), n_seeds))
 
+    first_chunk = min(chunk, n_seeds)
+    first_sub_keys = seed_keys[:first_chunk]
+    compile_time = 0.0
+
     if uses_mjx_dynamic_cache:
         from mjx_rl.algos.ppo import extract_hparams, static_compile_signature
 
         sig = static_compile_signature(cfg)
+        hparams = extract_hparams(cfg)
         if compiled_cache is None:
             compiled_cache = {}
         if sig not in compiled_cache:
             train_fn = make_train_fn(cfg, dynamic_hparams=True)
-            compiled_cache[sig] = jax.jit(jax.vmap(train_fn, in_axes=(0, None)))
-        vmapped = compiled_cache[sig]
-        hparams = extract_hparams(cfg)
+            vmapped = jax.jit(jax.vmap(train_fn, in_axes=(0, None)))
+            t_comp0 = time.time()
+            compiled = vmapped.lower(first_sub_keys, hparams).compile()
+            compile_time = time.time() - t_comp0
+            compiled_cache[sig] = (vmapped, compiled, first_chunk)
+        vmapped, compiled, compiled_chunk = compiled_cache[sig]
     else:
         train_fn = make_train_fn(cfg)
         vmapped = jax.jit(jax.vmap(train_fn))
         hparams = None
+        t_comp0 = time.time()
+        compiled = vmapped.lower(first_sub_keys).compile()
+        compile_time = time.time() - t_comp0
+        compiled_chunk = first_chunk
 
     ret_chunks: list[np.ndarray] = []
     extra_chunks: dict[str, list[np.ndarray]] = {}
-    t0 = time.time()
+    t_train0 = time.time()
 
     for start in range(0, n_seeds, chunk):
         sub_keys = seed_keys[start : start + chunk]
-        out = vmapped(sub_keys, hparams) if uses_mjx_dynamic_cache else vmapped(sub_keys)
+        use_compiled = sub_keys.shape[0] == compiled_chunk
+        if uses_mjx_dynamic_cache:
+            out = compiled(sub_keys, hparams) if use_compiled else vmapped(sub_keys, hparams)
+        else:
+            out = compiled(sub_keys) if use_compiled else vmapped(sub_keys)
         metrics = out["metrics"]
         jax.tree_util.tree_map(
             lambda x: x.block_until_ready() if hasattr(x, "block_until_ready") else x,
@@ -700,7 +716,12 @@ def run_candidate_chunked(
                     arr = arr[None, :]
                 extra_chunks.setdefault(extra_key, []).append(arr)
 
-    elapsed = time.time() - t0
+    train_time = time.time() - t_train0
+    elapsed = compile_time + train_time
+    total_timesteps = int(cfg["TOTAL_TIMESTEPS"])
+    train_time_per_seed = train_time / max(n_seeds, 1)
+    sps = (float(total_timesteps) * float(n_seeds)) / max(train_time, 1e-8)
+
     returns = np.concatenate(ret_chunks, axis=0)
     seed_aucs = returns.mean(axis=-1)
     seed_finals = returns[:, -1]
@@ -712,6 +733,11 @@ def run_candidate_chunked(
         "final_mean": float(seed_finals.mean()),
         "final_std": float(seed_finals.std()),
         "elapsed_time": float(elapsed),
+        "compile_time": float(compile_time),
+        "train_time": float(train_time),
+        "train_time_per_seed": float(train_time_per_seed),
+        "sps": float(sps),
+        "total_timesteps": total_timesteps,
         "n_seeds": int(n_seeds),
     }
     for extra_key, chunks in extra_chunks.items():
@@ -719,7 +745,7 @@ def run_candidate_chunked(
 
     # Prevent accumulated XLA executable bloat across 36-48 sequential candidates on 24GB GPUs
     if not uses_mjx_dynamic_cache:
-        del vmapped
+        del compiled, vmapped
         jax.clear_caches()
     return result
 
