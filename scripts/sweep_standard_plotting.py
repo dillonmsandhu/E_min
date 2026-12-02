@@ -1295,7 +1295,7 @@ def _generate_q5_best_e_vs_td(
 
 
 def _extract_run_lambda(params: dict[str, Any]) -> float | None:
-    for lk in ("VALUE_LAMBDA", "E_LAMBDA", "BSMC_LAMBDA", "GAE_LAMBDA"):
+    for lk in ("VALUE_LAMBDA", "E_LAMBDA", "BSMC_LAMBDA", "TDRC_LAMBDA", "GAE_LAMBDA"):
         if lk in params:
             return float(params[lk])
     return None
@@ -1711,13 +1711,15 @@ def _generate_per_lambda_head_to_head_suite(
     plt.savefig(os.path.join(plots_dir, "per_lambda_wtl_vs_baseline.pdf"), bbox_inches="tight")
     plt.close()
 
-    # 2. Per-env AUC vs lambda curves (Baseline + E(lambda) + Rot-Gated + BSMC, plus λ=0 when 1-step variants are present)
-    has_zero_pt = ("td_0" in method_keys) or ("e_0_v_aux" in method_keys) or ("e_0_rot_gated" in method_keys)
+    # 2. Per-env AUC vs lambda curves (Baseline + E(lambda) + Rot-Gated + BSMC + TDC/TDRC, plus λ=0 when 1-step variants are present)
+    has_zero_pt = any(k in method_keys for k in ("td_0", "e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0"))
     curve_lambdas = ([0.0] + lambdas) if has_zero_pt else lambdas
     zero_map = {
         "td_lambda": "td_0",
         "e_lambda_v_aux": "e_0_v_aux",
         "e_lambda_rot_gated": "e_0_rot_gated",
+        "tdc_lambda": "tdc_0",
+        "tdrc_lambda": "tdrc_0",
     }
 
     n_envs = len(envs)

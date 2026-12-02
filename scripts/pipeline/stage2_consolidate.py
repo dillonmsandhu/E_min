@@ -531,7 +531,7 @@ def main() -> None:
                 )
 
             # Include 1-step (λ=0) global anchor points in per_lambda_head_to_head when available
-            zero_methods = [m for m in ("td_0", "e_0_v_aux", "e_0_rot_gated") if any(m in global_runs.get(e, {}) for e in pl_runs)]
+            zero_methods = [m for m in ("td_0", "e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0") if any(m in global_runs.get(e, {}) for e in pl_runs)]
             pl_runs_for_plot: dict[str, dict[str, Any]] = {}
             for env, env_data in pl_runs.items():
                 merged = dict(env_data)
