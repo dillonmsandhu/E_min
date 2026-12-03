@@ -60,6 +60,7 @@ ALL_METHODS = [
     "tdc_lambda",
     "e_lambda_exact",
     "e_lambda_geom",
+    "mc",
 ]
 
 
@@ -104,6 +105,9 @@ def build_method_config(
         cfg["CRITIC_TYPE"] = "e_lambda"
         cfg["E_LAMBDA"] = float(lam)
         cfg["E_VARIANT"] = "aux"
+    elif method == "mc":
+        cfg["CRITIC_TYPE"] = "mc"
+        cfg["VALUE_LAMBDA"] = 1.0
     else:
         raise ValueError(f"Unknown method '{method}'. Expected one of {ALL_METHODS}")
 

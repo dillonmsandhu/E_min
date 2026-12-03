@@ -21,6 +21,7 @@ CRITIC_EPOCHS=${CRITIC_EPOCHS:-4}
 N_SEEDS=${N_SEEDS:-10}
 SEED_CHUNK=${SEED_CHUNK:-5}
 OUT_DIR=${OUT_DIR:-"results/brax_traj_mb_comparison"}
+METHODS=${METHODS:-"td_lambda tdrc_lambda tdc_lambda e_lambda_exact e_lambda_geom mc"}
 DATE=${DATE:-$(date +%Y-%m-%d)}
 LOG_DIR="slurm/${DATE}/brax_traj_mb_lam${LAM}_lr${CRITIC_LR}"
 mkdir -p "$LOG_DIR"
@@ -49,7 +50,7 @@ for ENV_NAME in $ENVS; do
         --chdir="$REPO_ROOT" \
         --output="${LOG_DIR}/%j_${ENV_NAME}.out" \
         --error="${LOG_DIR}/%j_${ENV_NAME}.err" \
-        --wrap="XLA_PYTHON_CLIENT_PREALLOCATE=false PYTHONUNBUFFERED=1 $PYTHON -u scripts/brax/run_traj_mb_comparison.py --env $ENV_NAME --lam $LAM --critic_lr $CRITIC_LR --critic_epochs $CRITIC_EPOCHS --n_seeds $N_SEEDS --seed_chunk_size $SEED_CHUNK --out_dir $OUT_DIR")
+        --wrap="XLA_PYTHON_CLIENT_PREALLOCATE=false PYTHONUNBUFFERED=1 $PYTHON -u scripts/brax/run_traj_mb_comparison.py --env $ENV_NAME --methods $METHODS --lam $LAM --critic_lr $CRITIC_LR --critic_epochs $CRITIC_EPOCHS --n_seeds $N_SEEDS --seed_chunk_size $SEED_CHUNK --out_dir $OUT_DIR")
     echo "  [Submitted] $ENV_NAME ($GRES) -> Job $JID"
     JIDS+=("$JID")
 done
