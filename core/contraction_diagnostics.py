@@ -56,7 +56,7 @@ def resolve_diagnostic_lambda(critic_type: str, config: dict) -> float:
         return float(config["TDRC_LAMBDA"])
     if c_type in ("fitted", "td_lambda", "sarsa_lambda"):
         return float(config["VALUE_LAMBDA"])
-    if c_type in ("e_lambda", "e_lambda_v_aux"):
+    if c_type in ("e_lambda", "e_lambda_v_aux", "e_lambda_exact"):
         return float(config["E_LAMBDA"])
     if c_type in ("bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux", "bsmc_dir_marg", "bsmc_dir_double"):
         return float(config["BSMC_LAMBDA"])
