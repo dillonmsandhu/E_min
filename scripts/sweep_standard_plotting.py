@@ -44,22 +44,22 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
     },
     "tdc_0": {
         "label": "TDC(0)",
-        "color": "#b45309",
+        "color": "#d97706",
         "ls": "--",
     },
     "tdc_lambda": {
         "label": "TDC(λ)",
         "color": "#d97706",
-        "ls": "-",
+        "ls": "--",
     },
     "tdrc_0": {
         "label": "TDRC(0)",
-        "color": "#be123c",
+        "color": "#111827",
         "ls": "--",
     },
     "tdrc_lambda": {
         "label": "TDRC(λ)",
-        "color": "#e11d48",
+        "color": "#111827",
         "ls": "-",
     },
     "mc": {
@@ -89,7 +89,7 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
     },
     "e_0_rot_gated": {
         "label": "E(0) (Rot-Gated)",
-        "color": "#16a34a",
+        "color": "#0d9488",
         "ls": "--",
     },
     "e_0_dir_double": {
@@ -114,7 +114,7 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
     },
     "e_lambda_rot_gated": {
         "label": "E(λ) (Rot-Gated)",
-        "color": "#d946ef",
+        "color": "#0d9488",
         "ls": "--",
     },
     "bsmc_v_aux": {
@@ -1749,7 +1749,7 @@ def _generate_per_lambda_head_to_head_suite(
                 else:
                     ys.append(np.nan)
                     es.append(np.nan)
-            ax.errorbar(curve_lambdas, ys, yerr=es, marker="o", lw=2.0, ls=meta["ls"], color=meta["color"], label=meta["label"], capsize=3)
+            ax.plot(curve_lambdas, ys, marker="o", markersize=4.5, lw=2.0, ls=meta["ls"], color=meta["color"], label=meta["label"])
         ax.set_title(ENV_TITLES.get(env, env), fontsize=10.5, fontweight="bold")
         ax.set_xlabel("λ")
         ax.set_ylabel("AUC Return")
@@ -1760,7 +1760,7 @@ def _generate_per_lambda_head_to_head_suite(
     for idx in range(n_envs, n_rows * n_cols):
         r, c = divmod(idx, n_cols)
         axes[r][c].axis("off")
-    fig.suptitle(f"{suite_title}: Per-Environment Matched-λ AUC ({ref_lbl} vs. E(λ) vs. BSMC)", fontsize=12.5, fontweight="bold", y=1.01)
+    fig.suptitle(f"{suite_title}: Per-Environment Matched-λ AUC", fontsize=12.5, fontweight="bold", y=1.01)
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "per_lambda_head_to_head.png"), bbox_inches="tight", dpi=300)
     plt.savefig(os.path.join(plots_dir, "per_lambda_head_to_head.pdf"), bbox_inches="tight")
