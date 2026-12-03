@@ -102,13 +102,18 @@ def _discover_stage2_pickles(stage2_root: str, mode: str) -> list[str]:
 
     suffix = f"_{mode}.pkl"
     flat_pkls = sorted(glob.glob(os.path.join(stage2_root, "data", "per_env", f"*{suffix}")))
+    # Group sharded per-algo pickles (<env>__<algo>_global.pkl) alongside full <env>_global.pkl
+    sharded_pkls: list[str] = []
     for p in flat_pkls:
         fname = os.path.basename(p)
-        env_name = fname[: -len(suffix)]
-        by_env[env_name] = p
+        stem = fname[: -len(suffix)]
+        if "__" in stem:
+            sharded_pkls.append(p)
+        else:
+            by_env[stem] = p
 
-    if by_env:
-        return [by_env[k] for k in sorted(by_env.keys())]
+    if by_env or sharded_pkls:
+        return [by_env[k] for k in sorted(by_env.keys())] + sharded_pkls
 
     if mode == "global":
         for candidate in (
@@ -147,7 +152,9 @@ def _merge_pickles(pkls: list[str]) -> tuple[dict[str, Any], dict[str, int], dic
         with open(pkl_path, "rb") as f:
             d = pickle.load(f)
         for env, env_data in d.get("runs", {}).items():
-            runs[env] = env_data
+            dst_env = runs.setdefault(env, {})
+            for method, tag_dict in env_data.items():
+                dst_env.setdefault(method, {}).update(tag_dict)
             if env in d.get("timesteps", {}):
                 timesteps[env] = d["timesteps"][env]
             if env in d.get("batch_sizes", {}):

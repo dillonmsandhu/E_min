@@ -74,6 +74,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--metric_key", type=str, default="returned_episode_returns")
     p.add_argument("--configs_dir", type=str, default="configs/tuned")
     p.add_argument("--out_root", type=str, default="results/pipeline")
+    p.add_argument("--shard_by_algo", action="store_true", help="Write per-(env, algo) pickles (<env>__<algo>_global.pkl) for race-free multi-GPU sharding")
     p.add_argument("--overwrite", action="store_true")
     return p
 
@@ -124,13 +125,19 @@ def main() -> None:
         stage2_root = os.path.join(args.out_root, args.suite, "stage2_eval")
         per_env_data_dir = os.path.join(stage2_root, "data", "per_env")
         os.makedirs(per_env_data_dir, exist_ok=True)
-        global_pkl = os.path.join(per_env_data_dir, f"{env}_global.pkl")
-        per_lam_pkl = os.path.join(per_env_data_dir, f"{env}_per_lambda.pkl")
+        shard_suffix = f"__{algos[0]}" if (args.shard_by_algo and len(algos) == 1) else ""
+        global_pkl = os.path.join(per_env_data_dir, f"{env}{shard_suffix}_global.pkl")
+        per_lam_pkl = os.path.join(per_env_data_dir, f"{env}{shard_suffix}_per_lambda.pkl")
         legacy_global_pkl = os.path.join(stage2_root, "global", env, "data", "sweep_metrics_all.pkl")
         legacy_per_lam_pkl = os.path.join(stage2_root, "per_lambda", env, "data", "sweep_metrics_all.pkl")
+        unsharded_global_pkl = os.path.join(per_env_data_dir, f"{env}_global.pkl")
+        unsharded_per_lam_pkl = os.path.join(per_env_data_dir, f"{env}_per_lambda.pkl")
 
         if (not args.overwrite) and os.path.exists(global_pkl):
             with open(global_pkl, "rb") as f:
+                global_runs = pickle.load(f).get("runs", {})
+        elif (not args.overwrite) and shard_suffix and os.path.exists(unsharded_global_pkl):
+            with open(unsharded_global_pkl, "rb") as f:
                 global_runs = pickle.load(f).get("runs", {})
         elif (not args.overwrite) and os.path.exists(legacy_global_pkl):
             with open(legacy_global_pkl, "rb") as f:
@@ -140,6 +147,9 @@ def main() -> None:
 
         if (not args.overwrite) and os.path.exists(per_lam_pkl):
             with open(per_lam_pkl, "rb") as f:
+                per_lam_runs = pickle.load(f).get("runs", {})
+        elif (not args.overwrite) and shard_suffix and os.path.exists(unsharded_per_lam_pkl):
+            with open(unsharded_per_lam_pkl, "rb") as f:
                 per_lam_runs = pickle.load(f).get("runs", {})
         elif (not args.overwrite) and os.path.exists(legacy_per_lam_pkl):
             with open(legacy_per_lam_pkl, "rb") as f:

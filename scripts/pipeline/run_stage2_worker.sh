@@ -60,6 +60,7 @@ EXTRA_ARGS=()
 [ -n "${TOTAL_TIMESTEPS:-}" ] && [ "$TOTAL_TIMESTEPS" != "auto" ] && EXTRA_ARGS+=(--total_timesteps "$TOTAL_TIMESTEPS")
 [ -n "${LAMBDAS:-}" ] && EXTRA_ARGS+=(--lambdas $LAMBDAS)
 [ "${NO_PER_LAMBDA:-0}" = "1" ] && EXTRA_ARGS+=(--no_per_lambda)
+[ "${SHARD_BY_ALGO:-0}" = "1" ] && EXTRA_ARGS+=(--shard_by_algo)
 
 echo "[Stage 2 Worker] suite=$SUITE env=$ENV_NAME python=$PYTHON"
 "$PYTHON" -u scripts/pipeline/stage2_eval.py \

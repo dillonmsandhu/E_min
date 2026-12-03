@@ -195,22 +195,42 @@ fi
 
 echo "=== Submitting Stage 2 Held-Out Evaluation for '$SUITE' ==="
 S2_JIDS=()
+SHARD_BY_ALGO=${SHARD_BY_ALGO:-0}
 for ENV_NAME in $EVAL_ENVS; do
     GRES=$(get_env_gres "$ENV_NAME")
-    JID=$(run_sbatch \
-        --job-name="s2_${SUITE_SAFE}_${ENV_NAME}" \
-        --time="$TIME_S2" \
-        --cpus-per-task="$CPUS_GPU" \
-        --mem="$MEM_GPU" \
-        --gres="$GRES" \
-        "${SELECT_DEP_ARGS[@]}" \
-        --chdir="$REPO_ROOT" \
-        --output="${LOG_DIR}/%j_s2_${ENV_NAME}.out" \
-        --error="${LOG_DIR}/%j_s2_${ENV_NAME}.err" \
-        --export=ALL \
-        scripts/pipeline/run_stage2_worker.sh "$ENV_NAME")
-    echo "  [Stage 2] $ENV_NAME ($GRES) -> Job $JID"
-    S2_JIDS+=("$JID")
+    if [ "$SHARD_BY_ALGO" = "1" ]; then
+        for ALGO in $STAGE2_ALGOS; do
+            JID=$(run_sbatch \
+                --job-name="s2_${SUITE_SAFE}_${ENV_NAME}_${ALGO}" \
+                --time="$TIME_S2" \
+                --cpus-per-task="$CPUS_GPU" \
+                --mem="$MEM_GPU" \
+                --gres="$GRES" \
+                "${SELECT_DEP_ARGS[@]}" \
+                --chdir="$REPO_ROOT" \
+                --output="${LOG_DIR}/%j_s2_${ENV_NAME}_${ALGO}.out" \
+                --error="${LOG_DIR}/%j_s2_${ENV_NAME}_${ALGO}.err" \
+                --export=ALL,STAGE2_ALGOS="$ALGO",SHARD_BY_ALGO=1 \
+                scripts/pipeline/run_stage2_worker.sh "$ENV_NAME")
+            echo "  [Stage 2] $ENV_NAME [$ALGO] ($GRES) -> Job $JID"
+            S2_JIDS+=("$JID")
+        done
+    else
+        JID=$(run_sbatch \
+            --job-name="s2_${SUITE_SAFE}_${ENV_NAME}" \
+            --time="$TIME_S2" \
+            --cpus-per-task="$CPUS_GPU" \
+            --mem="$MEM_GPU" \
+            --gres="$GRES" \
+            "${SELECT_DEP_ARGS[@]}" \
+            --chdir="$REPO_ROOT" \
+            --output="${LOG_DIR}/%j_s2_${ENV_NAME}.out" \
+            --error="${LOG_DIR}/%j_s2_${ENV_NAME}.err" \
+            --export=ALL \
+            scripts/pipeline/run_stage2_worker.sh "$ENV_NAME")
+        echo "  [Stage 2] $ENV_NAME ($GRES) -> Job $JID"
+        S2_JIDS+=("$JID")
+    fi
 done
 
 S2_DEP=$(IFS=:; echo "${S2_JIDS[*]}")
