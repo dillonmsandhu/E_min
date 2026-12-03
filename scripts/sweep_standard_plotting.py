@@ -1595,8 +1595,8 @@ def _generate_per_lambda_head_to_head_suite(
     """Q4 & Q5: Head-to-head comparison of E(lambda) and BSMC vs TD/SARSA per lambda."""
     lam_methods = [
         m for m in [
-            "e_lambda_v_aux", "e_lambda_rot_gated", "bsmc_v_aux", "bsmc_fwd", "bsmc_double_pi",
-            "bsmc_dir_marg", "bsmc_dir_double", "bsmc_bilinear_v_aux",
+            "e_lambda_v_aux", "e_lambda_rot_gated", "bsmc_v_aux", "tdrc_lambda", "tdc_lambda",
+            "bsmc_fwd", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double", "bsmc_bilinear_v_aux",
         ]
         if m in method_keys
     ]
