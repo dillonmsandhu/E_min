@@ -43,6 +43,7 @@ def _method_critic_type(method_key: str) -> str:
         "e_0_dir_marg": "e_0_dir_marg",
         "e_0_dir_double": "e_dirichlet_double",
         "e_lambda_v_aux": "e_lambda_v_aux",
+        "e_lambda_exact": "e_lambda_exact",
         "e_lambda_rot_gated": "e_lambda",
         "bsmc_v_aux": "bsmc_v_aux",
         "bsmc_fwd": "bsmc",
@@ -63,7 +64,7 @@ def _method_critic_type(method_key: str) -> str:
 def _method_lambda_key(method_key: str) -> str | None:
     if method_key in ("td_lambda", "pqn", "sarsa_lambda"):
         return "VALUE_LAMBDA"
-    if method_key in ("e_lambda_v_aux", "e_lambda_rot_gated"):
+    if method_key in ("e_lambda_v_aux", "e_lambda_exact", "e_lambda_rot_gated"):
         return "E_LAMBDA"
     if method_key in ("bsmc_v_aux", "bsmc_fwd", "bsmc_double_pi", "bsmc_bilinear_v_aux", "bsmc_dir_marg", "bsmc_dir_double"):
         return "BSMC_LAMBDA"

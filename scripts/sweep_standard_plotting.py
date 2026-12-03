@@ -112,6 +112,11 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#7c3aed",
         "ls": "-",
     },
+    "e_lambda_exact": {
+        "label": "E(λ) (Exact)",
+        "color": "#7c3aed",
+        "ls": "-",
+    },
     "e_lambda_rot_gated": {
         "label": "E(λ) (Rot-Gated)",
         "color": "#0d9488",
@@ -1595,7 +1600,7 @@ def _generate_per_lambda_head_to_head_suite(
     """Q4 & Q5: Head-to-head comparison of E(lambda) and BSMC vs TD/SARSA per lambda."""
     lam_methods = [
         m for m in [
-            "e_lambda_v_aux", "e_lambda_rot_gated", "bsmc_v_aux", "tdrc_lambda", "tdc_lambda",
+            "e_lambda_v_aux", "e_lambda_exact", "e_lambda_rot_gated", "bsmc_v_aux", "tdrc_lambda", "tdc_lambda",
             "bsmc_fwd", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double", "bsmc_bilinear_v_aux",
         ]
         if m in method_keys
@@ -1717,6 +1722,7 @@ def _generate_per_lambda_head_to_head_suite(
     zero_map = {
         "td_lambda": "td_0",
         "e_lambda_v_aux": "e_0_v_aux",
+        "e_lambda_exact": "e_0_v_aux",
         "e_lambda_rot_gated": "e_0_rot_gated",
         "tdc_lambda": "tdc_0",
         "tdrc_lambda": "tdrc_0",

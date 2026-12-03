@@ -87,7 +87,7 @@ case "$SUITE" in
         TIME_S2=${TIME_S2:-"12:00:00"}
         MEM_GPU=${MEM_GPU:-"24G"}
         ;;
-    brax)
+    brax|brax_traj_mb)
         TIME_S1=${TIME_S1:-"10:00:00"}
         TIME_S2=${TIME_S2:-"05:00:00"}
         MEM_GPU=${MEM_GPU:-"24G"}
@@ -127,7 +127,7 @@ get_env_gres() {
             *Humanoid*|G1*|T1*|H1*|Apollo*) echo "gpu:a6000:1"; return ;;
         esac
     fi
-    if [ "$SUITE" = "brax" ] && [ "$env" = "humanoid" ]; then
+    if { [ "$SUITE" = "brax" ] || [ "$SUITE" = "brax_traj_mb" ]; } && [ "$env" = "humanoid" ]; then
         echo "gpu:a6000:1"
         return
     fi

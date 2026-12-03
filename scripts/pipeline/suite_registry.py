@@ -138,6 +138,47 @@ SUITES: dict[str, SuiteSpec] = {
         stage2_seeds=10,
         stage2_seed_chunk=5,
     ),
+    "brax_traj_mb": SuiteSpec(
+        name="brax_traj_mb",
+        title="Brax Continuous Control V-PPO (Trajectory Minibatching)",
+        tune_envs=(
+            "hopper",
+            "halfcheetah",
+            "walker2d",
+            "ant",
+            "humanoid",
+            "inverted_pendulum",
+            "inverted_double_pendulum",
+            "pusher",
+            "reacher",
+            "swimmer",
+        ),
+        eval_envs=(
+            "hopper",
+            "halfcheetah",
+            "walker2d",
+            "ant",
+            "humanoid",
+            "inverted_pendulum",
+            "inverted_double_pendulum",
+            "pusher",
+            "reacher",
+            "swimmer",
+        ),
+        is_brax_style=True,
+        uses_mjx_dynamic_cache=False,
+        critic_lrs=(3e-4, 1e-3, 3e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=3e-4,
+        gae_lambda=0.8,
+        stage1_seeds=3,
+        stage2_seeds=10,
+        stage2_seed_chunk=5,
+        stage1_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_exact", "tdc_0", "tdc_lambda", "tdrc_0", "tdrc_lambda"),
+        stage2_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_exact", "mc", "tdc_0", "tdc_lambda", "tdrc_0", "tdrc_lambda"),
+    ),
     "mjx_locomotion": SuiteSpec(
         name="mjx_locomotion",
         title="MJX Playground Locomotion V-PPO (Held-Out Global Config)",
@@ -256,6 +297,47 @@ SUITES: dict[str, SuiteSpec] = {
         stage1_seeds=3,
         stage2_seeds=10,
         stage2_seed_chunk=5,
+    ),
+    "brax_traj_mb": SuiteSpec(
+        name="brax_traj_mb",
+        title="Brax Continuous Control V-PPO (Trajectory Minibatching)",
+        tune_envs=(
+            "hopper",
+            "halfcheetah",
+            "walker2d",
+            "ant",
+            "humanoid",
+            "inverted_pendulum",
+            "inverted_double_pendulum",
+            "pusher",
+            "reacher",
+            "swimmer",
+        ),
+        eval_envs=(
+            "hopper",
+            "halfcheetah",
+            "walker2d",
+            "ant",
+            "humanoid",
+            "inverted_pendulum",
+            "inverted_double_pendulum",
+            "pusher",
+            "reacher",
+            "swimmer",
+        ),
+        is_brax_style=True,
+        uses_mjx_dynamic_cache=False,
+        critic_lrs=(3e-4, 1e-3, 3e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=3e-4,
+        gae_lambda=0.8,
+        stage1_seeds=3,
+        stage2_seeds=10,
+        stage2_seed_chunk=5,
+        stage1_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_exact", "tdc_0", "tdc_lambda", "tdrc_0", "tdrc_lambda"),
+        stage2_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_exact", "mc", "tdc_0", "tdc_lambda", "tdrc_0", "tdrc_lambda"),
     ),
     "minatar": SuiteSpec(
         name="minatar",
@@ -424,7 +506,7 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
     Lazily imports the suite's PPO factory, base config builder, and default timestep getter.
     Lazy imports ensure MJX is not imported in Brax/Gymnax environments and vice versa.
     """
-    if suite_name == "brax":
+    if suite_name in ("brax", "brax_traj_mb"):
         from brax_rl.algos.ppo import make_train as make_ppo_train
         from scripts.brax.sweep_v_ppo.sweep_v_ppo import (
             build_base_config as brax_base_cfg,
@@ -441,6 +523,8 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
                 minibatch_size=overrides.get("minibatch_size", 1024),
                 aux_vf_coef=overrides.get("aux_vf_coef", spec.aux_vf_coef),
             )
+            if suite_name == "brax_traj_mb":
+                cfg["FORCE_TRAJ_MINIBATCH"] = True
             return enforce_parity(cfg, vf_coef=spec.vf_coef)
 
         return make_ppo_train, build_cfg, get_env_default_timesteps
@@ -599,7 +683,7 @@ def build_stage1_candidates(
     lambda_key = _method_lambda_key(method_key)
     if lambda_key is not None:
         # At λ=1.0, E(1.0) == TD(1.0) == MC; only sweep λ=1.0 inside td_lambda (exported as `mc`)
-        if method_key in ("e_lambda_v_aux", "tdrc_lambda", "tdc_lambda"):
+        if method_key in ("e_lambda_v_aux", "e_lambda_exact", "tdrc_lambda", "tdc_lambda"):
             lambda_vals = [float(x) for x in lambdas if float(x) < 1.0 - 1e-6]
         else:
             lambda_vals = [float(x) for x in lambdas]
