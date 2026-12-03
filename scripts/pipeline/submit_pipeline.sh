@@ -94,7 +94,7 @@ case "$SUITE" in
         ;;
     mjx_locomotion)
         TIME_S1=${TIME_S1:-"20:00:00"}
-        TIME_S2=${TIME_S2:-"08:00:00"}
+        TIME_S2=${TIME_S2:-"24:00:00"}
         MEM_GPU=${MEM_GPU:-"32G"}
         ;;
     mjx_dmc)
