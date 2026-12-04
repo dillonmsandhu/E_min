@@ -154,7 +154,7 @@ def td_0_value_loss(
     else:
         true_terminal = done > 0.5
 
-    if value.ndim > 1:
+    if value.ndim > reward.ndim:
         r = reward[..., None]
         d = true_terminal[..., None].astype(jnp.float32)
     else:
@@ -171,8 +171,8 @@ def td_0_value_loss(
         losses_clipped = 0.5 * jnp.square(value_pred_clipped - target)
         losses = jnp.maximum(losses, losses_clipped)
 
-    if value.ndim > 1:
-        loss_per_head = jnp.mean(losses, axis=0)
+    if value.ndim > reward.ndim:
+        loss_per_head = jnp.mean(losses, axis=tuple(range(reward.ndim)))
         val_loss = jnp.sum(loss_per_head) if value_head_agg == "sum" else jnp.mean(loss_per_head)
     else:
         val_loss = jnp.mean(losses)
