@@ -379,7 +379,9 @@ def consolidate_standardized_sweep(
         with open(pkl_path, "rb") as f:
             d = pickle.load(f)
         for env, env_data in d.get("runs", {}).items():
-            consolidated_runs[env] = env_data
+            dst_env = consolidated_runs.setdefault(env, {})
+            for method, tag_dict in env_data.items():
+                dst_env.setdefault(method, {}).update(tag_dict)
             if env in d.get("timesteps", {}):
                 timesteps[env] = d["timesteps"][env]
             if env in d.get("batch_sizes", {}):
