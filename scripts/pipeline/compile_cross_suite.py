@@ -29,16 +29,16 @@ plt.rcParams["pdf.fonttype"] = 42
 plt.rcParams["ps.fonttype"] = 42
 
 SUITE_STYLES: dict[str, dict[str, str]] = {
-    "brax": {"label": "Brax (γ=0.99)", "color": "#2563EB", "marker": "o"},
+    "brax": {"label": "Brax (γ=0.99)", "color": "#1D4ED8", "marker": "o"},
     "brax_traj_mb": {"label": "Brax Traj-MB (γ=0.99)", "color": "#4F46E5", "marker": "p"},
     "mjx_locomotion": {"label": "MJX Locomotion (γ=0.97)", "color": "#DC2626", "marker": "s"},
-    "mjx_dmc": {"label": "MJX DMC (γ=0.995)", "color": "#E11D48", "marker": "v"},
-    "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#F43F5E", "marker": "v"},
-    "octax": {"label": "Octax (Visual)", "color": "#7C3AED", "marker": "^"},
-    "minatar": {"label": "MinAtar (Visual)", "color": "#D97706", "marker": "D"},
-    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#EA580C", "marker": "X"},
-    "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#059669", "marker": "P"},
-    "atari": {"label": "Atari-5 (Sticky)", "color": "#0EA5E9", "marker": "H"},
+    "mjx_dmc": {"label": "MJX DMC (γ=0.995)", "color": "#9333EA", "marker": "v"},
+    "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#A855F7", "marker": "v"},
+    "octax": {"label": "Octax (Visual)", "color": "#DB2777", "marker": "^"},
+    "minatar": {"label": "MinAtar (Visual)", "color": "#CA8A04", "marker": "D"},
+    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#0891B2", "marker": "X"},
+    "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#16A34A", "marker": "P"},
+    "atari": {"label": "Atari-5 (Sticky)", "color": "#0284C7", "marker": "H"},
 }
 
 DEFAULT_AGG_EXCLUDE_SUITES: tuple[str, ...] = ("mjx_dmc_diag", "brax_traj_mb")
