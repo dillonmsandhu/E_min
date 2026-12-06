@@ -41,7 +41,7 @@ SUITE_STYLES: dict[str, dict[str, str]] = {
     "atari": {"label": "Atari-5 (Sticky)", "color": "#0EA5E9", "marker": "H"},
 }
 
-DEFAULT_AGG_EXCLUDE_SUITES: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled", "brax_traj_mb")
+DEFAULT_AGG_EXCLUDE_SUITES: tuple[str, ...] = ("mjx_dmc_diag", "brax_traj_mb")
 LAMBDA_DEPENDENT_METHODS: frozenset[str] = frozenset({
     "td_lambda",
     "tdc_lambda",
@@ -230,7 +230,7 @@ def _plot_item1_pair(
         print(f"[Skip] No finite points for {out_pdf}")
         return
 
-    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "octax"] if any(p[0] == s for p in pts)]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "minatar_pooled", "octax"] if any(p[0] == s for p in pts)]
     for s in sorted(set(p[0] for p in pts)):
         if s not in suites_present:
             suites_present.append(s)
@@ -582,7 +582,7 @@ def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exc
     ax_l.legend(loc="upper right", fontsize=8.2, frameon=True)
 
     # --- Right panel: Per-suite IQM grouped bar chart ---
-    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(p[0] == s for l in lam_order for p in by_lam[l])]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "minatar_pooled"] if any(p[0] == s for l in lam_order for p in by_lam[l])]
     n_s = max(len(suites_present), 1)
     width = 0.72 / n_s
     x_base = np.arange(len(lam_order))
@@ -642,7 +642,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     if not global_rows:
         return
 
-    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(r["suite"] == s for r in global_rows)]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "minatar_pooled"] if any(r["suite"] == s for r in global_rows)]
     cols = suites_present + ["ALL"]
 
     stats: dict[tuple[str, str], dict[str, Any]] = {}
@@ -986,6 +986,376 @@ def _plot_rotation_per_lambda(
     print(f"[Plot] Saved {out_pdf} (N={len(ordered_keys)} envs)")
 
 
+def _generate_traj_mb_master_table(rows: list[dict[str, Any]], save_dir: str) -> None:
+    """
+    Generates master tables (MD + LaTeX) and side-by-side summary plot for
+    Trajectory/Episodic Minibatching (`brax_traj_mb`) alongside Transition-Shuffled
+    Minibatching (`brax`), including Gradient TD baselines (TDC, TDRC).
+    """
+    traj_rows = [r for r in rows if r["suite"] == "brax_traj_mb" and r["eval_mode"] == "global"]
+    if not traj_rows:
+        print("[Skip] No brax_traj_mb global rows found for traj_mb master table.")
+        return
+    trans_rows = [r for r in rows if r["suite"] == "brax" and r["eval_mode"] == "global"]
+
+    # (display_name, traj_mb_method_key, transition_mb_method_key, color)
+    specs: list[tuple[str, str, str, str]] = [
+        ("E(λ) (Exact / v_aux)", "e_lambda_exact", "e_lambda_v_aux", "#7C3AED"),
+        ("TDRC(λ)", "tdrc_lambda", "tdrc_lambda", "#111827"),
+        ("TDC(λ)", "tdc_lambda", "tdc_lambda", "#D97706"),
+        ("E(0) (v_aux)", "e_0_v_aux", "e_0_v_aux", "#059669"),
+        ("MC (λ=1.0)", "mc", "mc", "#475569"),
+        ("TD(λ) [Baseline]", "td_lambda", "td_lambda", "#2563EB"),
+        ("TDRC(0)", "tdrc_0", "tdrc_0", "#374151"),
+        ("TD(0)", "td_0", "td_0", "#0891B2"),
+        ("TDC(0)", "tdc_0", "tdc_0", "#F59E0B"),
+    ]
+
+    def _agg(suite_rows: list[dict[str, Any]], m_key: str) -> dict[str, Any]:
+        sub = [r for r in suite_rows if r["method"] == m_key]
+        vals = [_to_float(r.get("rel_auc_vs_td_lambda")) for r in sub]
+        vals = [v for v in vals if np.isfinite(v)]
+        lam_vals = sorted({
+            round(_to_float(r.get("lambda_val")), 4)
+            for r in sub
+            if np.isfinite(_to_float(r.get("lambda_val")))
+        }) if m_key in LAMBDA_DEPENDENT_METHODS else []
+        return {
+            "n": len(vals),
+            "iqm": _iqm(vals),
+            "med": float(np.median(vals)) if vals else float("nan"),
+            "mean": float(np.mean(vals)) if vals else float("nan"),
+            "wins": sum(1 for v in vals if v > 1.005),
+            "losses": sum(1 for v in vals if v < 0.995),
+            "lam_str": ",".join(f"{v:g}" for v in lam_vals) if lam_vals else "",
+        }
+
+    traj_stats = {m_t: _agg(traj_rows, m_t) for _, m_t, _, _ in specs}
+    trans_stats = {m_s: _agg(trans_rows, m_s) for _, _, m_s, _ in specs}
+
+    def _fmt_md_cell(st: dict[str, Any]) -> str:
+        if st["n"] == 0 or not np.isfinite(st["iqm"]):
+            return "N/A"
+        lam_s = f" [λ={st['lam_str']}]" if st["lam_str"] else ""
+        return f"**{st['iqm']:.3f}** / {st['med']:.3f} / {st['mean']:.3f} ({st['wins']}W-{st['losses']}L, n={st['n']}){lam_s}"
+
+    # --- 1. Markdown Master Table ---
+    md_lines = [
+        "# Brax Episodic (Trajectory-MB) vs. Transition-MB Master Table (vs. Tuned `TD(λ)` = `1.000`)",
+        "",
+        "Each suite is normalized to its own tuned `TD(λ)` baseline (`1.000` = parity). "
+        "In Episodic/Trajectory-MB (`brax_traj_mb`), `E(λ)` uses the exact trajectory-level objective `E(λ) (Exact)`; "
+        "in Transition-MB (`brax`), `E(λ)` uses `E(λ) (v_aux)`.",
+        "",
+        "| Method | Episodic / Trajectory-MB (`brax_traj_mb`) (IQM / Med / Mean / W-L) | Transition-Shuffled MB (`brax`) (IQM / Med / Mean / W-L) |",
+        "| :--- | :---: | :---: |",
+    ]
+    for disp, m_t, m_s, _ in specs:
+        md_lines.append(f"| **{disp}** | {_fmt_md_cell(traj_stats[m_t])} | {_fmt_md_cell(trans_stats[m_s])} |")
+
+    md_path = os.path.join(save_dir, "traj_mb_master_table.md")
+    with open(md_path, "w") as f:
+        f.write("\n".join(md_lines) + "\n")
+    print(f"[Table] Saved {md_path}")
+
+    # --- 2. LaTeX Booktabs Master Table ---
+    best_traj = max((st["iqm"] for st in traj_stats.values() if np.isfinite(st["iqm"])), default=float("nan"))
+    best_trans = max((st["iqm"] for st in trans_stats.values() if np.isfinite(st["iqm"])), default=float("nan"))
+    tex_lines = [
+        "% Auto-generated by scripts/pipeline/compile_cross_suite.py",
+        "\\begin{table}[t]",
+        "\\centering",
+        "\\small",
+        "\\caption{Brax held-out Stage 2 AUC normalized to each protocol's tuned $\\mathrm{TD}(\\lambda)$ ($1.000$), comparing Episodic/Trajectory Minibatching (\\texttt{brax\\_traj\\_mb}, where $E(\\lambda)$ uses the exact trajectory estimator) against Transition-Shuffled Minibatching (\\texttt{brax}, where $E(\\lambda)$ uses $v_{\\mathrm{aux}}$). Chosen $\\lambda$ is shown for $\\lambda$-dependent methods.}",
+        "\\label{tab:traj_mb_master}",
+        "\\begin{tabular}{lcccc}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{Episodic / Trajectory-MB} & \\multicolumn{2}{c}{Transition-Shuffled MB} \\\\",
+        "\\cmidrule(lr){2-3} \\cmidrule(lr){4-5}",
+        "Method & IQM (Mean) & W--L ($n$) & IQM (Mean) & W--L ($n$) \\\\",
+        "\\midrule",
+    ]
+    for disp, m_t, m_s, _ in specs:
+        tex_lbl = disp.replace("λ", "$\\lambda$").replace("v_aux", "$v_{\\mathrm{aux}}$")
+        cells: list[str] = []
+        for st, best_v in ((traj_stats[m_t], best_traj), (trans_stats[m_s], best_trans)):
+            if st["n"] == 0 or not np.isfinite(st["iqm"]):
+                cells.extend(["--", "--"])
+            else:
+                iqm_s = f"{st['iqm']:.3f}"
+                if abs(st["iqm"] - best_v) < 5e-4:
+                    iqm_s = f"\\textbf{{{iqm_s}}}"
+                lam_s = f" {{\\scriptsize($\\lambda$={st['lam_str']})}}" if st["lam_str"] else ""
+                cells.append(f"{iqm_s} ({st['mean']:.3f}){lam_s}")
+                cells.append(f"{st['wins']}--{st['losses']} ({st['n']})")
+        tex_lines.append(f"{tex_lbl} & " + " & ".join(cells) + " \\\\")
+    tex_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
+
+    tex_path = os.path.join(save_dir, "traj_mb_master_table.tex")
+    with open(tex_path, "w") as f:
+        f.write("\n".join(tex_lines) + "\n")
+    print(f"[LaTeX] Saved {tex_path}")
+
+    # --- 3. Side-by-Side Bar Plot ---
+    plot_specs = [s for s in specs if s[1] != "td_lambda"]
+    fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(13.0, 5.0), sharey=False)
+    y_pos = np.arange(len(plot_specs))[::-1]
+
+    for ax, suite_stats, key_idx, panel_title, e_suffix in (
+        (ax_l, traj_stats, 1, "Episodic / Trajectory Minibatching (brax_traj_mb)", "Exact"),
+        (ax_r, trans_stats, 2, "Transition-Shuffled Minibatching (brax)", "v_aux"),
+    ):
+        y_labels: list[str] = []
+        for yi, sp in zip(y_pos, plot_specs):
+            disp, m_t, m_s, col = sp
+            m_k = sp[key_idx]
+            st = suite_stats[m_k]
+            lbl = disp.replace("Exact / v_aux", e_suffix)
+            if st["lam_str"] and "(λ)" in lbl:
+                lbl = lbl.replace("(λ)", f"({st['lam_str']})")
+            y_labels.append(lbl)
+            if st["n"] == 0 or not np.isfinite(st["iqm"]):
+                continue
+            iqm_v = st["iqm"]
+            med_v = st["med"]
+            ax.barh(yi, iqm_v - 1.0, left=1.0, color=col, alpha=0.84, edgecolor="black", linewidth=0.5, height=0.62)
+            ax.scatter([med_v], [yi], color="#111827", marker="|", s=150, linewidths=2.2, zorder=5, label="Median" if yi == y_pos[0] else None)
+            pct = (iqm_v - 1.0) * 100.0
+            ha = "left" if iqm_v >= 1.0 else "right"
+            off = 0.008 if iqm_v >= 1.0 else -0.008
+            ax.text(iqm_v + off, yi, f"{pct:+.1f}% ({st['wins']}W-{st['losses']}L)", va="center", ha=ha, fontsize=8.0, fontweight="bold")
+        ax.axvline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, label="Tuned TD(0.95) (= 1.0)")
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(y_labels, fontsize=9.0, fontweight="bold")
+        ax.set_xlim(0.55, 1.28)
+        ax.set_xlabel("IQM Relative to Tuned $\\mathrm{TD}(0.95)$", fontsize=9.5)
+        ax.set_title(panel_title, fontsize=10.5, fontweight="bold")
+        ax.grid(axis="x", linestyle=":", alpha=0.45)
+        ax.legend(loc="lower left", fontsize=7.8, frameon=True)
+
+    fig.suptitle("Brax Master Comparison: Episodic vs. Transition Minibatching (Including Gradient TD)", fontsize=12.0, fontweight="bold")
+    fig.tight_layout()
+    out_pdf = os.path.join(save_dir, "traj_mb_master_comparison.pdf")
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf}")
+
+
+def _generate_traj_mb_matched_lambda(rows: list[dict[str, Any]], save_dir: str) -> None:
+    """
+    Episodic / Trajectory-MB (`brax_traj_mb`) matched-λ comparison for BOTH:
+      1. E(λ) vs. matched TD(λ)   (λ ∈ {0.0, 0.4, 0.8, 0.95})
+      2. E(λ) vs. matched TDRC(λ) (λ ∈ {0.0, 0.4, 0.8, 0.95})
+    At λ = 0.0, compares global `e_0_v_aux` vs. `td_0` and `tdrc_0`.
+    At λ ∈ {0.4, 0.8, 0.95}, compares per-λ `e_lambda_exact` vs. `td_lambda` and `tdrc_lambda`.
+    """
+    traj_rows = [r for r in rows if r["suite"] == "brax_traj_mb"]
+    if not traj_rows:
+        print("[Skip] No brax_traj_mb rows found for matched-lambda comparison.")
+        return
+
+    lam_order = ["0.0", "0.4", "0.8", "0.95"]
+
+    # Index auc_mean by (eval_mode, method, tag, env)
+    auc_lookup: dict[tuple[str, str, str, str], float] = {}
+    envs_all: set[str] = set()
+    for r in traj_rows:
+        v = _to_float(r.get("auc_mean"))
+        if np.isfinite(v):
+            auc_lookup[(r["eval_mode"], r["method"], r["tag"], r["env"])] = v
+            envs_all.add(r["env"])
+    envs_sorted = sorted(envs_all)
+
+    def _collect_ratios(baseline_kind: str) -> dict[str, list[tuple[str, float]]]:
+        """baseline_kind in {'td', 'tdrc'}."""
+        out: dict[str, list[tuple[str, float]]] = {l: [] for l in lam_order}
+        for l in lam_order:
+            if l == "0.0":
+                mode, e_m, b_m, tag = "global", "e_0_v_aux", f"{baseline_kind}_0", "global"
+            else:
+                mode, e_m, b_m, tag = "per_lambda", "e_lambda_exact", f"{baseline_kind}_lambda", f"lam={l}"
+            for env in envs_sorted:
+                ev = auc_lookup.get((mode, e_m, tag, env), float("nan"))
+                bv = auc_lookup.get((mode, b_m, tag, env), float("nan"))
+                ratio = _signed_ratio(ev, bv)
+                if np.isfinite(ratio):
+                    out[l].append((env, ratio))
+        return out
+
+    vs_td = _collect_ratios("td")
+    vs_tdrc = _collect_ratios("tdrc")
+
+    if all(len(v) == 0 for v in vs_td.values()) and all(len(v) == 0 for v in vs_tdrc.values()):
+        print("[Skip] No finite matched-lambda pairs for brax_traj_mb.")
+        return
+
+    def _summarize(pts: list[tuple[str, float]]) -> dict[str, Any]:
+        vals = [p[1] for p in pts]
+        return {
+            "n": len(vals),
+            "iqm": _iqm(vals),
+            "med": float(np.median(vals)) if vals else float("nan"),
+            "mean": float(np.mean(vals)) if vals else float("nan"),
+            "wins": sum(1 for v in vals if v > 1.005),
+            "losses": sum(1 for v in vals if v < 0.995),
+        }
+
+    # --- 1. Two-Panel Plot ---
+    fig, (ax_td, ax_tdrc) = plt.subplots(1, 2, figsize=(13.4, 5.4), sharey=True)
+    y_floor, y_cap = 0.72, 2.25
+
+    panel_specs = (
+        (ax_td, vs_td, "#7C3AED", "Matched TD(λ) Baseline (= 1.0)", "$E(\\lambda)$ vs. Matched $\\mathrm{TD}(\\lambda)$"),
+        (ax_tdrc, vs_tdrc, "#059669", "Matched TDRC(λ) Baseline (= 1.0)", "$E(\\lambda)$ vs. Matched $\\mathrm{TDRC}(\\lambda)$"),
+    )
+
+    rng = np.random.default_rng(7)
+    for ax, data_by_lam, box_col, base_lbl, panel_title in panel_specs:
+        raw_lists = [[p[1] for p in data_by_lam[l]] for l in lam_order]
+        clip_lists = [[min(max(v, y_floor), y_cap) for v in vs] for vs in raw_lists]
+
+        bp = ax.boxplot(
+            clip_lists,
+            positions=np.arange(len(lam_order)),
+            widths=0.45,
+            patch_artist=True,
+            showfliers=False,
+            medianprops={"color": "#111827", "linewidth": 2.0},
+            whiskerprops={"color": "#475569", "linewidth": 1.2},
+            capprops={"color": "#475569", "linewidth": 1.2},
+        )
+        for patch in bp["boxes"]:
+            patch.set_facecolor(box_col)
+            patch.set_alpha(0.22)
+            patch.set_edgecolor(box_col)
+            patch.set_linewidth(1.5)
+
+        iqms: list[float] = []
+        for i, l in enumerate(lam_order):
+            pts_l = data_by_lam[l]
+            st = _summarize(pts_l)
+            iqms.append(st["iqm"])
+            jitter = rng.uniform(-0.14, 0.14, size=len(pts_l))
+            for j_off, (env, v) in zip(jitter, pts_l):
+                yv = min(max(v, y_floor), y_cap)
+                ax.scatter(i + j_off, yv, color=box_col, s=42, alpha=0.88, edgecolors="white", linewidths=0.6, zorder=4)
+                ax.annotate(
+                    _short_env(env),
+                    (i + j_off, yv),
+                    fontsize=6.2,
+                    alpha=0.72,
+                    xytext=(3, 2),
+                    textcoords="offset points",
+                )
+            if st["n"] > 0 and np.isfinite(st["iqm"]):
+                ax.text(
+                    i,
+                    y_floor + 0.02,
+                    f"IQM {(st['iqm']-1)*100:+.1f}%\n{st['wins']}W-{st['losses']}L (n={st['n']})",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.8,
+                    bbox={"boxstyle": "round,pad=0.22", "facecolor": "white", "alpha": 0.92, "edgecolor": "#CBD5E1"},
+                )
+
+        ax.plot(
+            np.arange(len(lam_order)),
+            [min(v, y_cap) if np.isfinite(v) else np.nan for v in iqms],
+            color="#F59E0B",
+            marker="D",
+            markersize=7.5,
+            markeredgecolor="#111827",
+            linewidth=2.0,
+            label="IQM Trend",
+            zorder=5,
+        )
+        ax.axhline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, label=base_lbl, zorder=2)
+        ax.set_xticks(np.arange(len(lam_order)))
+        ax.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.5, fontweight="bold")
+        ax.set_ylim(y_floor, y_cap + 0.06)
+        ax.set_title(panel_title, fontsize=11.0, fontweight="bold")
+        ax.grid(axis="y", linestyle=":", alpha=0.45)
+        ax.legend(loc="upper right", fontsize=8.2, frameon=True)
+
+    ax_td.set_ylabel("Relative AUC (1.0 = Parity, >1.0 = $E$ Wins)", fontsize=10)
+    fig.suptitle(
+        "Episodic / Trajectory Minibatching (`brax_traj_mb`): Matched-$\\lambda$ $E(\\lambda)$ vs. $\\mathrm{TD}(\\lambda)$ and $\\mathrm{TDRC}(\\lambda)$",
+        fontsize=12.0,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    out_pdf = os.path.join(save_dir, "traj_mb_matched_lambda_vs_td_and_tdrc.pdf")
+    fig.savefig(out_pdf, format="pdf", bbox_inches="tight")
+    plt.close(fig)
+    print(f"[Plot] Saved {out_pdf}")
+
+    # --- 2. Markdown Table ---
+    md_lines = [
+        "# Episodic / Trajectory Minibatching (`brax_traj_mb`): Matched-$\\lambda$ Comparison",
+        "",
+        "Compares `E(0) (v_aux)` at $\\lambda=0$ and `E(λ) (Exact)` at $\\lambda \\in \\{0.4, 0.8, 0.95\\}$ directly against matched-$\lambda$ `TD(λ)` and `TDRC(λ)` (`1.000` = parity).",
+        "",
+        "| $\\lambda$ | $E(\\lambda)$ vs. Matched $\\mathrm{TD}(\\lambda)$ (IQM / Med / Mean / W-L) | $E(\\lambda)$ vs. Matched $\\mathrm{TDRC}(\\lambda)$ (IQM / Med / Mean / W-L) |",
+        "| :---: | :---: | :---: |",
+    ]
+    for l in lam_order:
+        st_td = _summarize(vs_td[l])
+        st_rc = _summarize(vs_tdrc[l])
+        c_td = f"**{st_td['iqm']:.3f}** / {st_td['med']:.3f} / {st_td['mean']:.3f} ({st_td['wins']}W-{st_td['losses']}L, n={st_td['n']})" if st_td["n"] else "N/A"
+        c_rc = f"**{st_rc['iqm']:.3f}** / {st_rc['med']:.3f} / {st_rc['mean']:.3f} ({st_rc['wins']}W-{st_rc['losses']}L, n={st_rc['n']})" if st_rc["n"] else "N/A"
+        md_lines.append(f"| **{l}** | {c_td} | {c_rc} |")
+
+    md_lines += ["", "## Per-Environment Breakdown (`E(λ) / TD(λ)` | `E(λ) / TDRC(λ)`)", ""]
+    md_lines.append("| Environment | " + " | ".join(f"λ={l} (vs TD / vs TDRC)" for l in lam_order) + " |")
+    md_lines.append("| :--- | " + " | ".join([":---:"] * len(lam_order)) + " |")
+    td_map = {l: dict(vs_td[l]) for l in lam_order}
+    rc_map = {l: dict(vs_tdrc[l]) for l in lam_order}
+    for env in envs_sorted:
+        cells = []
+        for l in lam_order:
+            vt = td_map[l].get(env, float("nan"))
+            vr = rc_map[l].get(env, float("nan"))
+            st_t = f"{vt:.3f}" if np.isfinite(vt) else "--"
+            st_r = f"{vr:.3f}" if np.isfinite(vr) else "--"
+            cells.append(f"{st_t} / {st_r}")
+        md_lines.append(f"| {env} | " + " | ".join(cells) + " |")
+
+    md_path = os.path.join(save_dir, "traj_mb_matched_lambda_vs_td_and_tdrc.md")
+    with open(md_path, "w") as f:
+        f.write("\n".join(md_lines) + "\n")
+    print(f"[Table] Saved {md_path}")
+
+    # --- 3. LaTeX Table ---
+    tex_lines = [
+        "% Auto-generated by scripts/pipeline/compile_cross_suite.py",
+        "\\begin{table}[t]",
+        "\\centering",
+        "\\small",
+        "\\caption{Episodic / Trajectory Minibatching (\\texttt{brax\\_traj\\_mb}): matched-$\\lambda$ relative Stage 2 AUC of $E(\\lambda)$ (Exact; $v_{\\mathrm{aux}}$ at $\\lambda=0$) versus matched $\\mathrm{TD}(\\lambda)$ and $\\mathrm{TDRC}(\\lambda)$ ($1.000$ = parity).}",
+        "\\label{tab:traj_mb_matched_lambda}",
+        "\\begin{tabular}{ccccc}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{$E(\\lambda)$ / Matched $\\mathrm{TD}(\\lambda)$} & \\multicolumn{2}{c}{$E(\\lambda)$ / Matched $\\mathrm{TDRC}(\\lambda)$} \\\\",
+        "\\cmidrule(lr){2-3} \\cmidrule(lr){4-5}",
+        "$\\lambda$ & IQM (Mean) & W--L ($n$) & IQM (Mean) & W--L ($n$) \\\\",
+        "\\midrule",
+    ]
+    for l in lam_order:
+        st_td = _summarize(vs_td[l])
+        st_rc = _summarize(vs_tdrc[l])
+        c1 = f"\\textbf{{{st_td['iqm']:.3f}}} ({st_td['mean']:.3f})" if st_td["n"] else "--"
+        c2 = f"{st_td['wins']}--{st_td['losses']} ({st_td['n']})" if st_td["n"] else "--"
+        c3 = f"\\textbf{{{st_rc['iqm']:.3f}}} ({st_rc['mean']:.3f})" if st_rc["n"] else "--"
+        c4 = f"{st_rc['wins']}--{st_rc['losses']} ({st_rc['n']})" if st_rc["n"] else "--"
+        tex_lines.append(f"{l} & {c1} & {c2} & {c3} & {c4} \\\\")
+    tex_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
+
+    tex_path = os.path.join(save_dir, "traj_mb_matched_lambda_vs_td_and_tdrc.tex")
+    with open(tex_path, "w") as f:
+        f.write("\n".join(tex_lines) + "\n")
+    print(f"[LaTeX] Saved {tex_path}")
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Compile cross-suite Stage 2 results & publication scatters")
     p.add_argument("--out_root", type=str, default="results/pipeline")
@@ -1112,6 +1482,8 @@ def main() -> None:
         out_pdf=os.path.join(save_dir, "item2_per_lambda_e_vs_td.pdf"),
     )
     _generate_item5_all_variants(rows=rows, save_dir=save_dir)
+    _generate_traj_mb_master_table(rows=rows, save_dir=save_dir)
+    _generate_traj_mb_matched_lambda(rows=rows, save_dir=save_dir)
     _plot_rotation_per_lambda(
         rows=rows,
         out_pdf=os.path.join(save_dir, "rotation_per_lambda.pdf"),
