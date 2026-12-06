@@ -30,15 +30,28 @@ plt.rcParams["ps.fonttype"] = 42
 
 SUITE_STYLES: dict[str, dict[str, str]] = {
     "brax": {"label": "Brax (γ=0.99)", "color": "#2563EB", "marker": "o"},
+    "brax_traj_mb": {"label": "Brax Traj-MB (γ=0.99)", "color": "#4F46E5", "marker": "p"},
     "mjx_locomotion": {"label": "MJX Locomotion (γ=0.97)", "color": "#DC2626", "marker": "s"},
     "mjx_dmc": {"label": "MJX DMC (γ=0.995)", "color": "#E11D48", "marker": "v"},
     "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#F43F5E", "marker": "v"},
     "octax": {"label": "Octax (Visual)", "color": "#7C3AED", "marker": "^"},
     "minatar": {"label": "MinAtar (Visual)", "color": "#D97706", "marker": "D"},
     "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#EA580C", "marker": "X"},
-    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#EA580C", "marker": "X"},
     "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#059669", "marker": "P"},
+    "atari": {"label": "Atari-5 (Sticky)", "color": "#0EA5E9", "marker": "H"},
 }
+
+DEFAULT_AGG_EXCLUDE_SUITES: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled", "brax_traj_mb")
+LAMBDA_DEPENDENT_METHODS: frozenset[str] = frozenset({
+    "td_lambda",
+    "tdc_lambda",
+    "tdrc_lambda",
+    "e_lambda_v_aux",
+    "e_lambda_exact",
+    "e_lambda_rot_gated",
+    "bsmc_v_aux",
+    "sarsa_lambda",
+})
 
 
 def _to_float(val: Any) -> float:
@@ -181,6 +194,7 @@ def _short_env(env: str) -> str:
         .replace("-MinAtar", "")
         .replace("-misc", "")
         .replace("-bsuite", "")
+        .replace("-v5", "")
         .replace("inverted_double_pendulum", "inv_dbl_pend")
         .replace("inverted_pendulum", "inv_pendulum")
         .replace("MountainCarContinuous-v0", "MtnCarCont")
@@ -216,7 +230,7 @@ def _plot_item1_pair(
         print(f"[Skip] No finite points for {out_pdf}")
         return
 
-    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "octax"] if any(p[0] == s for p in pts)]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "octax"] if any(p[0] == s for p in pts)]
     for s in sorted(set(p[0] for p in pts)):
         if s not in suites_present:
             suites_present.append(s)
@@ -237,7 +251,11 @@ def _plot_item1_pair(
         else:
             st = SUITE_STYLES.get(g, {"label": g, "color": "#4B5563"})
             short_lbl = st["label"].split(" (")[0]
-            group_labels.append(f"{short_lbl}\n(n={len(vals)})")
+            if suite_legend_labels and g in suite_legend_labels and " (" in suite_legend_labels[g]:
+                lam_part = suite_legend_labels[g].split(" (", 1)[1].rstrip(")")
+                group_labels.append(f"{short_lbl}\n{lam_part}\n(n={len(vals)})")
+            else:
+                group_labels.append(f"{short_lbl}\n(n={len(vals)})")
             group_colors.append(st["color"])
 
     clipped_vals = [[min(max(v, y_floor), y_cap) for v in vs] for vs in group_vals]
@@ -358,7 +376,12 @@ def _plot_item1_pair(
     print(f"[Plot] Saved {out_pdf} (N={len(pts)})")
 
 
-def _plot_item1_overall_e_vs_td_lambda(rows: list[dict[str, Any]], out_pdf: str) -> None:
+def _plot_item1_overall_e_vs_td_lambda(
+    rows: list[dict[str, Any]],
+    out_pdf: str,
+    exclude_suites: tuple[str, ...] = DEFAULT_AGG_EXCLUDE_SUITES,
+) -> None:
+    rows = [r for r in rows if r["suite"] not in exclude_suites]
     pts: list[tuple[str, str, float]] = []
     e_lams: dict[str, set[float]] = {}
     td_lams: dict[str, set[float]] = {}
@@ -405,7 +428,12 @@ def _plot_item1_overall_e_vs_td_lambda(rows: list[dict[str, Any]], out_pdf: str)
     )
 
 
-def _plot_item1b_overall_e0_vs_mc(rows: list[dict[str, Any]], out_pdf: str) -> None:
+def _plot_item1b_overall_e0_vs_mc(
+    rows: list[dict[str, Any]],
+    out_pdf: str,
+    exclude_suites: tuple[str, ...] = DEFAULT_AGG_EXCLUDE_SUITES,
+) -> None:
+    rows = [r for r in rows if r["suite"] not in exclude_suites]
     mc_lookup = {
         (r["suite"], r["env"]): _to_float(r.get("auc_mean"))
         for r in rows
@@ -432,7 +460,12 @@ def _plot_item1b_overall_e0_vs_mc(rows: list[dict[str, Any]], out_pdf: str) -> N
     )
 
 
-def _plot_item1c_overall_e08_vs_td08(rows: list[dict[str, Any]], out_pdf: str) -> None:
+def _plot_item1c_overall_e08_vs_td08(
+    rows: list[dict[str, Any]],
+    out_pdf: str,
+    exclude_suites: tuple[str, ...] = DEFAULT_AGG_EXCLUDE_SUITES,
+) -> None:
+    rows = [r for r in rows if r["suite"] not in exclude_suites]
     pts: list[tuple[str, str, float]] = []
     for r in rows:
         if r["eval_mode"] != "per_lambda" or r["method"] != "e_lambda_v_aux" or r.get("tag") != "lam=0.8":
@@ -453,7 +486,7 @@ def _plot_item1c_overall_e08_vs_td08(rows: list[dict[str, Any]], out_pdf: str) -
     )
 
 
-def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exclude_suites: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled")) -> None:
+def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exclude_suites: tuple[str, ...] = DEFAULT_AGG_EXCLUDE_SUITES) -> None:
     """
     Item 2: Clean per-λ head-to-head of E(λ) vs. matched TD(λ) ONLY (λ ∈ {0.0, 0.4, 0.8, 0.95}).
       - Left: All-suite box & whisker + IQM trend curve across λ
@@ -549,7 +582,7 @@ def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exc
     ax_l.legend(loc="upper right", fontsize=8.2, frameon=True)
 
     # --- Right panel: Per-suite IQM grouped bar chart ---
-    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(p[0] == s for l in lam_order for p in by_lam[l])]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(p[0] == s for l in lam_order for p in by_lam[l])]
     n_s = max(len(suites_present), 1)
     width = 0.72 / n_s
     x_base = np.arange(len(lam_order))
@@ -587,7 +620,7 @@ def _plot_item2_per_lambda_e_vs_td(rows: list[dict[str, Any]], out_pdf: str, exc
     print(f"[Plot] Saved {out_pdf}")
 
 
-def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, exclude_suites: tuple[str, ...] = ("mjx_dmc_diag", "minatar_pooled")) -> None:
+def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, exclude_suites: tuple[str, ...] = DEFAULT_AGG_EXCLUDE_SUITES) -> None:
     """
     Item 5: Overall performance of ALL variants normalized to Tuned TD(λ) (= 1.000):
       - Plot:  item5_all_variants_vs_td_lambda.pdf
@@ -598,7 +631,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     method_order = [
         ("e_lambda_v_aux", "E(λ) (v_aux)", "#7C3AED"),
         ("e_lambda_rot_gated", "E(λ) (Rot-Gated)", "#059669"),
-        ("bsmc_v_aux", "BSMC (v_aux)", "#D97706"),
+        ("bsmc_v_aux", "BSMC(λ) (v_aux)", "#D97706"),
         ("e_0_v_aux", "E(0) (v_aux)", "#0891B2"),
         ("e_0_rot_gated", "E(0) (Rot-Gated)", "#0D9488"),
         ("mc", "MC (λ=1.0)", "#64748B"),
@@ -609,7 +642,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     if not global_rows:
         return
 
-    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(r["suite"] == s for r in global_rows)]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar"] if any(r["suite"] == s for r in global_rows)]
     cols = suites_present + ["ALL"]
 
     stats: dict[tuple[str, str], dict[str, Any]] = {}
@@ -618,6 +651,11 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
             sub = [r for r in global_rows if r["method"] == m_key and (col == "ALL" or r["suite"] == col)]
             vals = [_to_float(r.get("rel_auc_vs_td_lambda")) for r in sub]
             vals = [v for v in vals if np.isfinite(v)]
+            lam_vals = sorted({
+                round(_to_float(r.get("lambda_val")), 4)
+                for r in sub
+                if np.isfinite(_to_float(r.get("lambda_val")))
+            }) if (m_key in LAMBDA_DEPENDENT_METHODS and col != "ALL") else []
             stats[(m_key, col)] = {
                 "n": len(vals),
                 "iqm": _iqm(vals),
@@ -625,13 +663,14 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
                 "mean": float(np.mean(vals)) if vals else float("nan"),
                 "wins": sum(1 for v in vals if v > 1.005),
                 "losses": sum(1 for v in vals if v < 0.995),
+                "lam_str": ",".join(f"{v:g}" for v in lam_vals) if lam_vals else "",
             }
 
     # --- 1. Markdown Table ---
     md_lines = [
         "# Overall Cross-Suite Performance: All Variants vs. Tuned `TD(λ)` Baseline (`1.000`)",
         "",
-        "All entries report relative Stage 2 held-out AUC normalized by tuned `TD(λ)` (`1.000` = parity; `> 1.000` beats `TD(λ)`).",
+        "All entries report relative Stage 2 held-out AUC normalized by tuned `TD(λ)` (`1.000` = parity; `> 1.000` beats `TD(λ)`). Chosen $\\lambda$ values are shown in brackets for all $\\lambda$-dependent methods.",
         "",
     ]
     header = "| Method | " + " | ".join(
@@ -644,9 +683,10 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     def _fmt_cell(st: dict[str, Any], include_mean: bool = False) -> str:
         if st["n"] == 0 or not np.isfinite(st["iqm"]):
             return "N/A"
+        lam_suffix = f" [λ={st['lam_str']}]" if st.get("lam_str") else ""
         if include_mean:
             return f"**{st['iqm']:.3f}** / {st['med']:.3f} / {st['mean']:.3f} ({st['wins']}W-{st['losses']}L)"
-        return f"**{st['iqm']:.3f}** / {st['med']:.3f} ({st['wins']}W-{st['losses']}L)"
+        return f"**{st['iqm']:.3f}** / {st['med']:.3f} ({st['wins']}W-{st['losses']}L){lam_suffix}"
 
     for m_key, m_lbl, _ in method_order:
         cells = [_fmt_cell(stats[(m_key, c)], include_mean=(c == "ALL")) for c in cols]
@@ -664,7 +704,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
         "\\begin{table}[t]",
         "\\centering",
         "\\small",
-        "\\caption{Cross-suite held-out Stage 2 AUC normalized to tuned $\\mathrm{TD}(\\lambda)$ ($1.000$). We report Interquartile Mean (IQM) per suite, and overall IQM / Median / W--L across all environments.}",
+        "\\caption{Cross-suite held-out Stage 2 AUC normalized to tuned $\\mathrm{TD}(\\lambda)$ ($1.000$). We report Interquartile Mean (IQM) per suite (with chosen $\\lambda$ shown for $\\lambda$-dependent methods), and overall IQM / Median / W--L across all environments.}",
         "\\label{tab:all_variants_vs_td_lambda}",
         f"\\begin{{tabular}}{{{tex_cols}}}",
         "\\toprule",
@@ -689,6 +729,8 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
                 s_val = f"{st['iqm']:.3f}"
                 if abs(st["iqm"] - best_per_col[c]) < 5e-4:
                     s_val = f"\\textbf{{{s_val}}}"
+                if st.get("lam_str"):
+                    s_val = f"{s_val} {{\\scriptsize($\\lambda$={st['lam_str']})}}"
                 row_cells.append(s_val)
         st_all = stats[(m_key, "ALL")]
         all_iqm_str = f"{st_all['iqm']:.3f}"
@@ -736,6 +778,15 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
         st_style = SUITE_STYLES.get(s, {"label": s, "color": "#4B5563"})
         offs = ((n_s - 1) / 2.0 - si) * h
         vals = [stats[(m_key, s)]["iqm"] for m_key, _, _ in plot_methods]
+        e_l = stats[("e_lambda_v_aux", s)].get("lam_str", "")
+        td_l = stats[("td_lambda", s)].get("lam_str", "")
+        short_s = st_style["label"].split(" (")[0]
+        if e_l and td_l and e_l == td_l:
+            s_legend = f"{short_s} (λ={e_l})"
+        elif e_l and td_l:
+            s_legend = f"{short_s} (E:{e_l}, TD:{td_l})"
+        else:
+            s_legend = st_style["label"]
         ax_suite.barh(
             y_pos + offs,
             [v - 1.0 if np.isfinite(v) else 0.0 for v in vals],
@@ -745,7 +796,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
             alpha=0.85,
             edgecolor="black",
             linewidth=0.4,
-            label=st_style["label"],
+            label=s_legend,
         )
 
     ax_suite.axvline(1.0, color="#DC2626", linestyle="--", linewidth=1.5)
@@ -804,7 +855,7 @@ def _plot_rotation_per_lambda(
         print(f"[Skip] No TD rotation-per-lambda data for {out_pdf}")
         return
 
-    suites_present = [s for s in ["brax", "gymnax", "mjx_dmc", "mjx_locomotion", "minatar"] if any(k[0] == s for k in env_rot)]
+    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_locomotion", "minatar"] if any(k[0] == s for k in env_rot)]
     x_idx = np.arange(len(lam_order))
 
     fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(13.6, 6.4), gridspec_kw={"width_ratios": [1.1, 1.15]})

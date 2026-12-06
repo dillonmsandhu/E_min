@@ -232,6 +232,51 @@ def get_algo_meta(method_key: str) -> dict[str, str]:
     return ALGO_REGISTRY[method_key]
 
 
+def format_algo_label(method_key: str, lambda_val: float | None = None) -> str:
+    """
+    Returns the canonical display label for `method_key`, substituting the
+    concrete chosen λ value (e.g. `E(0.8) (Exact)`, `TD(0.95)`, `BSMC(0.95) (v_aux)`)
+    whenever `lambda_val` is finite and the algorithm depends on λ.
+    """
+    base = get_algo_meta(method_key)["label"]
+    if lambda_val is None or not np.isfinite(lambda_val):
+        return base
+    lam_str = f"{float(lambda_val):g}"
+    if "(λ)" in base:
+        return base.replace("(λ)", f"({lam_str})")
+    if method_key.startswith("bsmc_") and base.startswith("BSMC"):
+        return base.replace("BSMC", f"BSMC({lam_str})", 1)
+    return base
+
+
+def resolve_suite_algo_labels(
+    all_runs: dict,
+    envs: list[str],
+    method_keys: list[str],
+    per_env_best_tags: dict[tuple[str, str], str],
+) -> dict[str, str]:
+    """
+    Resolves display labels for each method in a suite. If all environments share
+    a single chosen λ for a λ-dependent method (the Stage 2 global protocol),
+    substitutes that value (e.g., `E(0.8) (Exact)`, `TD(0.6)`).
+    """
+    label_map: dict[str, str] = {}
+    for m_key in method_keys:
+        lams: set[float] = set()
+        for env in envs:
+            tag = per_env_best_tags.get((env, m_key))
+            if tag and tag in all_runs[env].get(m_key, {}):
+                params = all_runs[env][m_key][tag].get("params", {})
+                lv = _extract_run_lambda(params)
+                if lv is not None and np.isfinite(lv):
+                    lams.add(round(float(lv), 6))
+        if len(lams) == 1:
+            label_map[m_key] = format_algo_label(m_key, next(iter(lams)))
+        else:
+            label_map[m_key] = get_algo_meta(m_key)["label"]
+    return label_map
+
+
 def compute_auc(returns_curve: np.ndarray) -> float:
     return float(np.mean(returns_curve))
 
@@ -539,6 +584,7 @@ def _plot_learning_curve_grid(
     title: str,
     out_base: str,
     include_default: bool = True,
+    label_map: dict[str, str] | None = None,
 ) -> None:
     n_envs = len(envs)
     n_cols = min(3, n_envs)
@@ -556,7 +602,7 @@ def _plot_learning_curve_grid(
                 continue
             meta = get_algo_meta(m_key)
             color = meta["color"]
-            label = meta["label"]
+            label = label_map[m_key] if (label_map and m_key in label_map) else meta["label"]
 
             if include_default and "default" in m_runs:
                 d_res = m_runs["default"]
@@ -604,14 +650,19 @@ def _plot_championship_profile(
     suite_title: str,
     plots_dir: str,
     tables_dir: str,
+    label_map: dict[str, str] | None = None,
 ) -> None:
     envs = list(df_tuned_auc.index)
     n_envs = len(envs)
-    labels = [get_algo_meta(m)["label"] for m in method_keys]
+    labels = [label_map[m] if (label_map and m in label_map) else get_algo_meta(m)["label"] for m in method_keys]
     colors = [get_algo_meta(m)["color"] for m in method_keys]
     linestyles = [get_algo_meta(m)["ls"] for m in method_keys]
 
-    ref_label = get_algo_meta(reference_method)["label"] if reference_method in method_keys else labels[0]
+    ref_label = (
+        (label_map[reference_method] if (label_map and reference_method in label_map) else get_algo_meta(reference_method)["label"])
+        if reference_method in method_keys
+        else labels[0]
+    )
     ref_vals = df_tuned_auc[ref_label].values
 
     norm_scores = {}
@@ -777,11 +828,29 @@ def generate_standardized_suite(
                 "final_std": float(r_best["final_std"]),
                 "params": r_best.get("params", {}),
             }
+
+    label_map = resolve_suite_algo_labels(all_runs, envs, method_keys, per_env_best_tags)
+    for m_key, info in global_info.items():
+        if m_key in label_map:
+            info["label"] = label_map[m_key]
+
+    def _get_suite_algo_meta(m_key: str) -> dict[str, str]:
+        meta = dict(get_algo_meta(m_key))
+        if m_key in label_map:
+            meta["label"] = label_map[m_key]
+        return meta
+
+    for env in envs:
+        for m_key in method_keys:
+            m_runs = all_runs[env].get(m_key, {})
+            if not m_runs:
+                continue
+            best_tag = per_env_best_tags[(env, m_key)]
             for tag, r in m_runs.items():
                 summary_rows.append({
                     "env": env,
                     "method": m_key,
-                    "method_label": get_algo_meta(m_key)["label"],
+                    "method_label": label_map[m_key],
                     "tag": tag,
                     "is_default": tag == "default",
                     "is_best_per_env": tag == best_tag,
@@ -799,7 +868,7 @@ def generate_standardized_suite(
     # Build Default vs Tuned AUC and Final tables
     col_names, col_specs = [], []
     for m_key in method_keys:
-        lbl = get_algo_meta(m_key)["label"]
+        lbl = label_map[m_key]
         col_names.append(f"{lbl} (Default)")
         col_specs.append((m_key, "default"))
         col_names.append(f"{lbl} (Tuned)")
@@ -808,7 +877,7 @@ def generate_standardized_suite(
     auc_m, auc_s, auc_ann = [], [], {}
     fin_m, fin_s, fin_ann = [], [], {}
     tuned_auc_only, tuned_fin_only = [], []
-    tuned_labels = [get_algo_meta(m)["label"] for m in method_keys]
+    tuned_labels = [label_map[m] for m in method_keys]
 
     for r_idx, env in enumerate(envs):
         r_am, r_as, r_fm, r_fs = [], [], [], []
@@ -869,6 +938,7 @@ def generate_standardized_suite(
         suite_title=suite_title,
         plots_dir=plots_dir,
         tables_dir=tables_dir,
+        label_map=label_map,
     )
 
     # Config & winners summary markdown
@@ -884,7 +954,7 @@ def generate_standardized_suite(
         for env in envs:
             row = {"Environment": ENV_TITLES.get(env, env)}
             for m_key in method_keys:
-                lbl = get_algo_meta(m_key)["label"]
+                lbl = label_map[m_key]
                 tag = per_env_best_tags.get((env, m_key))
                 if tag and tag in all_runs[env].get(m_key, {}):
                     r = all_runs[env][m_key][tag]
@@ -906,12 +976,14 @@ def generate_standardized_suite(
             f"{suite_title} — Default (Dashed) vs. Tuned (Solid)",
             os.path.join(plots_dir, "learning_curves_default_vs_tuned_all"),
             include_default=True,
+            label_map=label_map,
         )
     _plot_learning_curve_grid(
         all_runs, envs, method_keys, per_env_best_tags, batch_sizes,
         f"{suite_title} — Best Tuned per Environment",
         os.path.join(plots_dir, "learning_curves_tuned_all"),
         include_default=False,
+        label_map=label_map,
     )
 
     # Optional per-environment learning curve plots
@@ -922,6 +994,7 @@ def generate_standardized_suite(
                 f"{suite_title}: {ENV_TITLES.get(env, env)} (Default vs. Tuned)",
                 os.path.join(per_env_dir, f"learning_curves_{env}"),
                 include_default=True,
+                label_map=label_map,
             )
 
     # Optional pairwise learning curves
@@ -934,13 +1007,14 @@ def generate_standardized_suite(
             pairs_to_plot = list(itertools.combinations(method_keys, 2))
 
         for a_key, b_key in pairs_to_plot:
-            a_lbl = get_algo_meta(a_key)["label"]
-            b_lbl = get_algo_meta(b_key)["label"]
+            a_lbl = label_map[a_key]
+            b_lbl = label_map[b_key]
             _plot_learning_curve_grid(
                 all_runs, envs, [a_key, b_key], per_env_best_tags, batch_sizes,
                 f"{suite_title}: {a_lbl} vs. {b_lbl} (Default & Tuned)",
                 os.path.join(pairwise_dir, f"{a_key}_vs_{b_key}_default_vs_tuned"),
                 include_default=True,
+                label_map=label_map,
             )
 
     # Q1 & Q2: Focused sampling comparison tables & chart (Q-PPO)
@@ -983,6 +1057,7 @@ def generate_standardized_suite(
             suite_title=suite_title,
             plots_dir=plots_dir,
             tables_dir=tables_dir,
+            label_map=label_map,
         )
 
     # Per-lambda matched comparisons (q3_elambda_vs_bsmc_matched_lambda, per_lambda_head_to_head, per_lambda_wtl_vs_baseline)
@@ -1003,6 +1078,7 @@ def generate_standardized_suite(
         per_env_best_tags=per_env_best_tags,
         suite_title=suite_title,
         tables_dir=tables_dir,
+        label_map=label_map,
     )
 
     # Q5: Best E variant (including BSMC) vs TD(lambda) / SARSA(lambda)
@@ -1018,6 +1094,7 @@ def generate_standardized_suite(
             suite_title=suite_title,
             plots_dir=plots_dir,
             tables_dir=tables_dir,
+            label_map=label_map,
         )
 
     # Contraction-loss & return-variance diagnostics suite + 2x2 scatter vs E(lambda)/TD(lambda)
@@ -1031,7 +1108,7 @@ def generate_standardized_suite(
         suite_title=suite_title,
         plots_dir=plots_dir,
         tables_dir=tables_dir,
-        get_algo_meta=get_algo_meta,
+        get_algo_meta=_get_suite_algo_meta,
         env_titles=ENV_TITLES,
     )
 
@@ -1217,9 +1294,10 @@ def _generate_q5_best_e_vs_td(
     suite_title: str,
     plots_dir: str,
     tables_dir: str,
+    label_map: dict[str, str] | None = None,
 ) -> None:
     """Q5: Best E-family variant (including BSMC) vs TD(lambda) / SARSA(lambda)."""
-    ref_lbl = get_algo_meta(ref_key)["label"]
+    ref_lbl = label_map[ref_key] if (label_map and ref_key in label_map) else get_algo_meta(ref_key)["label"]
     cols = [f"Best {ref_lbl}", "Best E / BSMC"]
     m_rows, s_rows, ann = [], [], {}
 
@@ -1264,7 +1342,7 @@ def _generate_q5_best_e_vs_td(
             ax.plot(t_r, mean_r, label=ref_lbl, color=get_algo_meta(ref_key)["color"], lw=2.0)
             ax.fill_between(t_r, mean_r - sem_r, mean_r + sem_r, color=get_algo_meta(ref_key)["color"], alpha=0.14)
         if best_e_res and best_e_key:
-            e_lbl = get_algo_meta(best_e_key)["label"]
+            e_lbl = label_map[best_e_key] if (label_map and best_e_key in label_map) else get_algo_meta(best_e_key)["label"]
             ann[(r_idx, 1)] = f"{e_lbl}; {_format_tag_short(best_e_res.get('params', {}))}"
             ret_e = np.asarray(best_e_res["returned_episode_returns"])
             mean_e = ret_e.mean(axis=0)
@@ -1300,8 +1378,8 @@ def _generate_q5_best_e_vs_td(
 
 
 def _extract_run_lambda(params: dict[str, Any]) -> float | None:
-    for lk in ("VALUE_LAMBDA", "E_LAMBDA", "BSMC_LAMBDA", "TDRC_LAMBDA", "GAE_LAMBDA"):
-        if lk in params:
+    for lk in ("VALUE_LAMBDA", "E_LAMBDA", "BSMC_LAMBDA", "TDRC_LAMBDA", "RETURN_LAMBDA", "GAE_LAMBDA"):
+        if lk in params and params[lk] is not None:
             return float(params[lk])
     return None
 
@@ -1466,12 +1544,13 @@ def _generate_head_to_head_vs_baseline_suite(
     suite_title: str,
     plots_dir: str,
     tables_dir: str,
+    label_map: dict[str, str] | None = None,
 ) -> None:
     """Q3: Direct fixed-algorithm head-to-head comparison against TD(lambda) / SARSA(lambda)."""
     cand_keys = [m for m in method_keys if m != ref_key]
     if not cand_keys:
         return
-    ref_lbl = get_algo_meta(ref_key)["label"]
+    ref_lbl = label_map[ref_key] if (label_map and ref_key in label_map) else get_algo_meta(ref_key)["label"]
     n_envs = len(envs)
     n_cands = len(cand_keys)
 
@@ -1483,7 +1562,7 @@ def _generate_head_to_head_vs_baseline_suite(
     summary_rows = []
 
     for j, m_key in enumerate(cand_keys):
-        lbl = get_algo_meta(m_key)["label"]
+        lbl = label_map[m_key] if (label_map and m_key in label_map) else get_algo_meta(m_key)["label"]
         valid_idx = [i for i, e in enumerate(envs) if m_key in all_runs[e] and (e, m_key) in per_env_best_tags]
         if not valid_idx:
             pct_diff_mat[:, j] = np.nan
@@ -1546,7 +1625,7 @@ def _generate_head_to_head_vs_baseline_suite(
     w_arr = np.array([np.sum(status_mat[:, j] == 1) for j in range(n_cands)])
     t_arr = np.array([np.sum(status_mat[:, j] == 0) for j in range(n_cands)])
     l_arr = np.array([np.sum(status_mat[:, j] == -1) for j in range(n_cands)])
-    cand_labels = [get_algo_meta(m)["label"] for m in cand_keys]
+    cand_labels = [label_map[m] if (label_map and m in label_map) else get_algo_meta(m)["label"] for m in cand_keys]
 
     ax_bar.barh(y_c, w_arr, color="#059669", height=0.55, label=f"Beat {ref_lbl}")
     ax_bar.barh(y_c, t_arr, left=w_arr, color="#9ca3af", height=0.55, label="Tie (within 1%)")
@@ -1780,6 +1859,7 @@ def _generate_bsmc_regime_comparison(
     per_env_best_tags: dict[tuple[str, str], str],
     suite_title: str,
     tables_dir: str,
+    label_map: dict[str, str] | None = None,
 ) -> None:
     """Q6: Show where BSMC lies relative to E(0) and E(lambda) per environment."""
     if "e_0_v_aux" not in method_keys or "e_lambda_v_aux" not in method_keys:
@@ -1788,21 +1868,25 @@ def _generate_bsmc_regime_comparison(
     if not bsmc_cols:
         return
 
+    e0_lbl = label_map["e_0_v_aux"] if (label_map and "e_0_v_aux" in label_map) else get_algo_meta("e_0_v_aux")["label"]
+    elam_lbl = label_map["e_lambda_v_aux"] if (label_map and "e_lambda_v_aux" in label_map) else get_algo_meta("e_lambda_v_aux")["label"]
+
     rows = []
     for env in envs:
         e0 = all_runs[env]["e_0_v_aux"][per_env_best_tags[(env, "e_0_v_aux")]]["auc_mean"]
         elam = all_runs[env]["e_lambda_v_aux"][per_env_best_tags[(env, "e_lambda_v_aux")]]["auc_mean"]
         row = {
             "Environment": ENV_TITLES.get(env, env),
-            "E(0) (v_aux)": f"{e0:.1f}",
-            "E(λ) (v_aux)": f"{elam:.1f}",
+            e0_lbl: f"{e0:.1f}",
+            elam_lbl: f"{elam:.1f}",
         }
         primary_bsmc = bsmc_cols[0]
         if "bsmc_double_pi" in bsmc_cols:
             primary_bsmc = "bsmc_double_pi"
         for bk in bsmc_cols:
             bval = all_runs[env][bk][per_env_best_tags[(env, bk)]]["auc_mean"]
-            row[get_algo_meta(bk)["label"]] = f"{bval:.1f}"
+            bk_lbl = label_map[bk] if (label_map and bk in label_map) else get_algo_meta(bk)["label"]
+            row[bk_lbl] = f"{bval:.1f}"
         b_main = all_runs[env][primary_bsmc][per_env_best_tags[(env, primary_bsmc)]]["auc_mean"]
         lo, hi = min(e0, elam), max(e0, elam)
         span = max(hi - lo, 1e-4)
@@ -1815,12 +1899,13 @@ def _generate_bsmc_regime_comparison(
             regime = "All ~tied"
         else:
             frac = (b_main - e0) / (elam - e0)
-            regime = f"{frac * 100:.0f}% toward E(λ)"
-        row[f"Regime ({get_algo_meta(primary_bsmc)['label']})"] = regime
+            regime = f"{frac * 100:.0f}% toward {elam_lbl}"
+        primary_lbl = label_map[primary_bsmc] if (label_map and primary_bsmc in label_map) else get_algo_meta(primary_bsmc)["label"]
+        row[f"Regime ({primary_lbl})"] = regime
         rows.append(row)
 
     _save_text_table_bundle(
         pd.DataFrame(rows),
-        f"{suite_title}: BSMC vs. E(0) and E(λ) Regime Breakdown (Tuned AUC)",
+        f"{suite_title}: BSMC vs. {e0_lbl} and {elam_lbl} Regime Breakdown (Tuned AUC)",
         os.path.join(tables_dir, "bsmc_regime_comparison"),
     )

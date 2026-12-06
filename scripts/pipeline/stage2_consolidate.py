@@ -52,7 +52,11 @@ from scripts.pipeline.suite_registry import (
     SUITES,
     get_suite_spec,
 )
-from scripts.sweep_standard_plotting import generate_per_lambda_suite
+from scripts.sweep_standard_plotting import (
+    generate_per_lambda_suite,
+    get_algo_meta,
+    resolve_suite_algo_labels,
+)
 from scripts.sweep_standard_runner import _method_lambda_key, consolidate_standardized_sweep
 
 
@@ -357,8 +361,15 @@ def generate_wallclock_plots(
     plots_dir = os.path.join(stage2_root, "plots")
     os.makedirs(plots_dir, exist_ok=True)
 
-    cmap = plt.get_cmap("tab10")
-    method_colors = {m: cmap(i % 10) for i, m in enumerate(method_order)}
+    global_tags = {
+        (e, m): "global"
+        for e in envs
+        for m in method_order
+        if m in global_runs[e] and "global" in global_runs[e][m]
+    }
+    label_map = resolve_suite_algo_labels(global_runs, envs, method_order, global_tags)
+    ref_label = label_map.get(reference_method, get_algo_meta(reference_method)["label"])
+    method_colors = {m: get_algo_meta(m)["color"] for m in method_order}
 
     # 1. Multi-panel Learning Curves vs. Wall-Clock Time per Seed
     n_envs = len(envs)
@@ -394,7 +405,7 @@ def generate_wallclock_plots(
                 mean_y = np.convolve(mean_y, kernel, mode="same")
                 sem_y = np.convolve(sem_y, kernel, mode="same")
 
-            ax.plot(x_time, mean_y, label=m, color=method_colors[m], linewidth=1.8)
+            ax.plot(x_time, mean_y, label=label_map[m], color=method_colors[m], linewidth=1.8)
             ax.fill_between(x_time, mean_y - sem_y, mean_y + sem_y, color=method_colors[m], alpha=0.15)
             has_any_curve = True
 
@@ -458,9 +469,10 @@ def generate_wallclock_plots(
         x = np.arange(len(valid_methods))
         colors = [method_colors[m] for m in valid_methods]
 
+        valid_labels = [label_map[m] for m in valid_methods]
         ax1.bar(x, mean_sps, color=colors, alpha=0.85)
         ax1.set_xticks(x)
-        ax1.set_xticklabels(valid_methods, rotation=30, ha="right", fontsize=9)
+        ax1.set_xticklabels(valid_labels, rotation=30, ha="right", fontsize=9)
         ax1.set_ylabel("Mean Throughput (Env Steps / Sec)", fontsize=9)
         ax1.set_title("Suite-Wide Throughput (SPS)", fontsize=10, fontweight="bold")
         ax1.grid(True, axis="y", alpha=0.25)
@@ -468,9 +480,9 @@ def generate_wallclock_plots(
         ax2.bar(x, mean_rel_time, color=colors, alpha=0.85)
         ax2.axhline(1.0, color="black", linestyle="--", linewidth=1.0, alpha=0.7)
         ax2.set_xticks(x)
-        ax2.set_xticklabels(valid_methods, rotation=30, ha="right", fontsize=9)
-        ax2.set_ylabel(f"Wall-Clock Time / {reference_method}", fontsize=9)
-        ax2.set_title(f"Relative Compute Time vs. {reference_method}", fontsize=10, fontweight="bold")
+        ax2.set_xticklabels(valid_labels, rotation=30, ha="right", fontsize=9)
+        ax2.set_ylabel(f"Wall-Clock Time / {ref_label}", fontsize=9)
+        ax2.set_title(f"Relative Compute Time vs. {ref_label}", fontsize=10, fontweight="bold")
         ax2.grid(True, axis="y", alpha=0.25)
 
         fig.suptitle(f"{suite_title} — Compute & Throughput Summary", fontsize=12, fontweight="bold")
