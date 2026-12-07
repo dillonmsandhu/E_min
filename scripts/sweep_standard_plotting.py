@@ -83,7 +83,7 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "ls": "-",
     },
     "e_0_v_aux": {
-        "label": "E(0) (v_aux)",
+        "label": "E(0)",
         "color": "#059669",
         "ls": "-",
     },
@@ -108,12 +108,12 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "ls": "--",
     },
     "e_lambda_v_aux": {
-        "label": "E(λ) (v_aux)",
+        "label": "E(λ) (Geom)",
         "color": "#7c3aed",
         "ls": "-",
     },
     "e_lambda_exact": {
-        "label": "E(λ) (Exact)",
+        "label": "E(λ)",
         "color": "#7c3aed",
         "ls": "-",
     },
@@ -123,7 +123,7 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "ls": "--",
     },
     "bsmc_v_aux": {
-        "label": "BSMC (v_aux)",
+        "label": "BSMC",
         "color": "#dc2626",
         "ls": "-.",
     },

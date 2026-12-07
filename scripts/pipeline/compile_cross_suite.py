@@ -629,10 +629,10 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     """
     rows = [r for r in rows if r["suite"] not in exclude_suites]
     method_order = [
-        ("e_lambda_v_aux", "E(λ) (v_aux)", "#7C3AED"),
+        ("e_lambda_v_aux", "E(λ) (Geom)", "#7C3AED"),
         ("e_lambda_rot_gated", "E(λ) (Rot-Gated)", "#059669"),
-        ("bsmc_v_aux", "BSMC(λ) (v_aux)", "#D97706"),
-        ("e_0_v_aux", "E(0) (v_aux)", "#0891B2"),
+        ("bsmc_v_aux", "BSMC(λ)", "#D97706"),
+        ("e_0_v_aux", "E(0)", "#0891B2"),
         ("e_0_rot_gated", "E(0) (Rot-Gated)", "#0D9488"),
         ("mc", "MC (λ=1.0)", "#64748B"),
         ("td_lambda", "TD(λ) [Baseline]", "#DC2626"),
@@ -1000,10 +1000,10 @@ def _generate_traj_mb_master_table(rows: list[dict[str, Any]], save_dir: str) ->
 
     # (display_name, traj_mb_method_key, transition_mb_method_key, color)
     specs: list[tuple[str, str, str, str]] = [
-        ("E(λ) (Exact / v_aux)", "e_lambda_exact", "e_lambda_v_aux", "#7C3AED"),
+        ("E(λ) / E(λ) (Geom)", "e_lambda_exact", "e_lambda_v_aux", "#7C3AED"),
         ("TDRC(λ)", "tdrc_lambda", "tdrc_lambda", "#111827"),
         ("TDC(λ)", "tdc_lambda", "tdc_lambda", "#D97706"),
-        ("E(0) (v_aux)", "e_0_v_aux", "e_0_v_aux", "#059669"),
+        ("E(0)", "e_0_v_aux", "e_0_v_aux", "#059669"),
         ("MC (λ=1.0)", "mc", "mc", "#475569"),
         ("TD(λ) [Baseline]", "td_lambda", "td_lambda", "#2563EB"),
         ("TDRC(0)", "tdrc_0", "tdrc_0", "#374151"),
@@ -1044,10 +1044,10 @@ def _generate_traj_mb_master_table(rows: list[dict[str, Any]], save_dir: str) ->
         "# Brax Episodic (Trajectory-MB) vs. Transition-MB Master Table (vs. Tuned `TD(λ)` = `1.000`)",
         "",
         "Each suite is normalized to its own tuned `TD(λ)` baseline (`1.000` = parity). "
-        "In Episodic/Trajectory-MB (`brax_traj_mb`), `E(λ)` uses the exact trajectory-level objective `E(λ) (Exact)`; "
-        "in Transition-MB (`brax`), `E(λ)` uses `E(λ) (v_aux)`.",
+        "In Trajectory-MB (`brax_traj_mb`), `E(λ)` uses the exact scan gradient; "
+        "in Transition-MB (`brax`), `E(λ) (Geom)` uses geometric lookahead sampling.",
         "",
-        "| Method | Episodic / Trajectory-MB (`brax_traj_mb`) (IQM / Med / Mean / W-L) | Transition-Shuffled MB (`brax`) (IQM / Med / Mean / W-L) |",
+        "| Method | Trajectory-MB (`brax_traj_mb`) (IQM / Med / Mean / W-L) | Transition-Shuffled MB (`brax`) (IQM / Med / Mean / W-L) |",
         "| :--- | :---: | :---: |",
     ]
     for disp, m_t, m_s, _ in specs:
@@ -1101,16 +1101,16 @@ def _generate_traj_mb_master_table(rows: list[dict[str, Any]], save_dir: str) ->
     fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(13.0, 5.0), sharey=False)
     y_pos = np.arange(len(plot_specs))[::-1]
 
-    for ax, suite_stats, key_idx, panel_title, e_suffix in (
-        (ax_l, traj_stats, 1, "Episodic / Trajectory Minibatching (brax_traj_mb)", "Exact"),
-        (ax_r, trans_stats, 2, "Transition-Shuffled Minibatching (brax)", "v_aux"),
+    for ax, suite_stats, key_idx, panel_title, e_label in (
+        (ax_l, traj_stats, 1, "Trajectory Minibatching (brax_traj_mb)", "E(λ)"),
+        (ax_r, trans_stats, 2, "Transition-Shuffled Minibatching (brax)", "E(λ) (Geom)"),
     ):
         y_labels: list[str] = []
         for yi, sp in zip(y_pos, plot_specs):
             disp, m_t, m_s, col = sp
             m_k = sp[key_idx]
             st = suite_stats[m_k]
-            lbl = disp.replace("Exact / v_aux", e_suffix)
+            lbl = e_label if disp.startswith("E(λ)") else disp
             if st["lam_str"] and "(λ)" in lbl:
                 lbl = lbl.replace("(λ)", f"({st['lam_str']})")
             y_labels.append(lbl)
@@ -1291,9 +1291,9 @@ def _generate_traj_mb_matched_lambda(rows: list[dict[str, Any]], save_dir: str) 
 
     # --- 2. Markdown Table ---
     md_lines = [
-        "# Episodic / Trajectory Minibatching (`brax_traj_mb`): Matched-$\\lambda$ Comparison",
+        "# Trajectory Minibatching (`brax_traj_mb`): Matched-$\\lambda$ Comparison",
         "",
-        "Compares `E(0) (v_aux)` at $\\lambda=0$ and `E(λ) (Exact)` at $\\lambda \\in \\{0.4, 0.8, 0.95\\}$ directly against matched-$\lambda$ `TD(λ)` and `TDRC(λ)` (`1.000` = parity).",
+        "Compares `E(0)` at $\\lambda=0$ and `E(λ)` (exact scan) at $\\lambda \\in \\{0.4, 0.8, 0.95\\}$ directly against matched-$\\lambda$ `TD(λ)` and `TDRC(λ)` (`1.000` = parity).",
         "",
         "| $\\lambda$ | $E(\\lambda)$ vs. Matched $\\mathrm{TD}(\\lambda)$ (IQM / Med / Mean / W-L) | $E(\\lambda)$ vs. Matched $\\mathrm{TDRC}(\\lambda)$ (IQM / Med / Mean / W-L) |",
         "| :---: | :---: | :---: |",
@@ -1331,7 +1331,7 @@ def _generate_traj_mb_matched_lambda(rows: list[dict[str, Any]], save_dir: str) 
         "\\begin{table}[t]",
         "\\centering",
         "\\small",
-        "\\caption{Episodic / Trajectory Minibatching (\\texttt{brax\\_traj\\_mb}): matched-$\\lambda$ relative Stage 2 AUC of $E(\\lambda)$ (Exact; $v_{\\mathrm{aux}}$ at $\\lambda=0$) versus matched $\\mathrm{TD}(\\lambda)$ and $\\mathrm{TDRC}(\\lambda)$ ($1.000$ = parity).}",
+        "\\caption{Trajectory Minibatching (\\texttt{brax\\_traj\\_mb}): matched-$\\lambda$ relative Stage 2 AUC of $E(\\lambda)$ ($E(0)$ at $\\lambda=0$) versus matched $\\mathrm{TD}(\\lambda)$ and $\\mathrm{TDRC}(\\lambda)$ ($1.000$ = parity).}",
         "\\label{tab:traj_mb_matched_lambda}",
         "\\begin{tabular}{ccccc}",
         "\\toprule",
