@@ -32,12 +32,12 @@ plt.rcParams["ps.fonttype"] = 42
 SUITE_STYLES: dict[str, dict[str, str]] = {
     "brax": {"label": "Brax (γ=0.99)", "color": "#1D4ED8", "marker": "o"},
     "brax_traj_mb": {"label": "Brax Traj-MB (γ=0.99)", "color": "#4F46E5", "marker": "p"},
-    "mjx_locomotion": {"label": "MJX Locomotion (γ=0.97)", "color": "#DC2626", "marker": "s"},
+    "mjx_locomotion": {"label": "MJX Locomotion (γ=0.97)", "color": "#EC4899", "marker": "s"},
     "mjx_dmc": {"label": "MJX DMC (γ=0.995)", "color": "#9333EA", "marker": "v"},
     "mjx_dmc_diag": {"label": "MJX DMC Diag (γ=0.995)", "color": "#A855F7", "marker": "v"},
-    "octax": {"label": "Octax (Visual)", "color": "#DB2777", "marker": "^"},
-    "minatar": {"label": "MinAtar (Visual)", "color": "#CA8A04", "marker": "D"},
-    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#0891B2", "marker": "X"},
+    "octax": {"label": "Octax (Visual)", "color": "#0891B2", "marker": "^"},
+    "minatar": {"label": "MinAtar (Visual)", "color": "#D97706", "marker": "D"},
+    "minatar_pooled": {"label": "MinAtar Pooled CNN (Ablation)", "color": "#92400E", "marker": "X"},
     "gymnax": {"label": "Gymnax (Diagnostic)", "color": "#16A34A", "marker": "P"},
     "atari": {"label": "Atari-5 (Sticky)", "color": "#0284C7", "marker": "H"},
 }
@@ -236,7 +236,19 @@ def _plot_item1_pair(
         if s not in suites_present:
             suites_present.append(s)
 
-    fig, (ax_box, ax_bar) = plt.subplots(1, 2, figsize=(13.5, 6.2), gridspec_kw={"width_ratios": [1.05, 1.35]})
+    fig, (ax_box, ax_bar) = plt.subplots(1, 2, figsize=(14.4, 6.4), gridspec_kw={"width_ratios": [1.22, 1.28]})
+
+    xtick_suite_names: dict[str, str] = {
+        "brax": "Brax",
+        "gymnax": "Gymnax",
+        "mjx_dmc": "MJX\nDMC",
+        "mjx_dmc_diag": "MJX DMC\nDiag",
+        "mjx_locomotion": "MJX\nLocomotion",
+        "minatar": "MinAtar",
+        "minatar_pooled": "MinAtar\nPooled CNN",
+        "octax": "Octax",
+        "atari": "Atari-5",
+    }
 
     # --- Left panel: Box & Whisker by Suite + All Envs ---
     groups = suites_present + ["ALL"]
@@ -251,9 +263,10 @@ def _plot_item1_pair(
             group_colors.append("#111827")
         else:
             st = SUITE_STYLES.get(g, {"label": g, "color": "#4B5563"})
-            short_lbl = st["label"].split(" (")[0]
+            short_lbl = xtick_suite_names.get(g, st["label"].split(" (")[0])
             if suite_legend_labels and g in suite_legend_labels and " (" in suite_legend_labels[g]:
                 lam_part = suite_legend_labels[g].split(" (", 1)[1].rstrip(")")
+                lam_part = lam_part.replace("E: λ=", "E:").replace(", TD: λ=", "\nTD:")
                 group_labels.append(f"{short_lbl}\n{lam_part}\n(n={len(vals)})")
             else:
                 group_labels.append(f"{short_lbl}\n(n={len(vals)})")
@@ -477,8 +490,8 @@ def _plot_item1c_overall_e08_vs_td08(
     _plot_item1_pair(
         pts=pts,
         out_pdf=out_pdf,
-        title="Matched Intermediate-$\\lambda$ Performance: $E(0.8)$ vs. $\\mathrm{TD}(0.8)$ Baseline",
-        ratio_label="Relative AUC: $E(0.8)$ / $\\mathrm{TD}(0.8)$",
+        title="Fixed Intermediate-$\\lambda$ ($\\lambda = 0.8$, Actor GAE $\\lambda$): $E(0.8)$ (Geom) vs. $\\mathrm{TD}(0.8)$",
+        ratio_label="Relative AUC: $E(0.8)$ (Geom) / $\\mathrm{TD}(0.8)$",
         baseline_label="TD(0.8) Baseline (= 1.0)",
         y_floor=0.72,
         y_cap=1.90,
