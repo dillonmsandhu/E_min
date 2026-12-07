@@ -17,6 +17,7 @@ import argparse
 import csv
 import glob
 import os
+import pickle
 from typing import Any
 
 import matplotlib
@@ -1356,6 +1357,271 @@ def _generate_traj_mb_matched_lambda(rows: list[dict[str, Any]], save_dir: str) 
     print(f"[LaTeX] Saved {tex_path}")
 
 
+def _generate_strongest_e_vs_td_brax(out_root: str, rows: list[dict[str, Any]], save_dir: str) -> None:
+    """
+    Strongest-vs-Strongest comparison on Brax (zero cherry-picking across minibatch regimes):
+      - E(λ) in its strongest regime: Exact-scan Trajectory-MB (`brax_traj_mb`, chosen λ=0.8)
+      - TD(λ) in its strongest regime: Transition-Shuffled MB (`brax`, chosen λ=0.95)
+    Generates:
+      1. strongest_e_vs_td_learning_curves.pdf  (10-env learning curves at chosen λ)
+      2. strongest_e_vs_td_per_lambda.pdf       (matched-λ relative AUC box/IQM across λ ∈ {0, 0.4, 0.8, 0.95})
+      3. strongest_e_vs_td_per_lambda_envs.pdf  (10-env AUC vs. λ curves for E(λ) Traj-MB vs. TD(λ) Trans-MB)
+    """
+    traj_pkl = os.path.join(out_root, "brax_traj_mb", "stage2_eval", "data", "sweep_metrics_all.pkl")
+    trans_pkl = os.path.join(out_root, "brax", "stage2_eval", "data", "sweep_metrics_all.pkl")
+
+    # --- 1. Learning Curves at Chosen λ (E(0.8) Traj-MB vs. TD(0.95) Trans-MB) ---
+    if os.path.exists(traj_pkl) and os.path.exists(trans_pkl):
+        with open(traj_pkl, "rb") as f:
+            d_traj = pickle.load(f)
+        with open(trans_pkl, "rb") as f:
+            d_trans = pickle.load(f)
+
+        runs_traj = d_traj.get("runs", {})
+        runs_trans = d_trans.get("runs", {})
+        bs_traj = d_traj.get("batch_sizes", {})
+        bs_trans = d_trans.get("batch_sizes", {})
+
+        envs = sorted(
+            e for e in runs_traj
+            if "e_lambda_exact" in runs_traj[e] and "global" in runs_traj[e]["e_lambda_exact"]
+            and e in runs_trans and "td_lambda" in runs_trans[e] and "global" in runs_trans[e]["td_lambda"]
+        )
+        if envs:
+            # Resolve chosen λ labels
+            e_lams = sorted({
+                round(float(runs_traj[e]["e_lambda_exact"]["global"].get("params", {}).get("E_LAMBDA", np.nan)), 4)
+                for e in envs
+            })
+            td_lams = sorted({
+                round(float(runs_trans[e]["td_lambda"]["global"].get("params", {}).get("VALUE_LAMBDA", np.nan)), 4)
+                for e in envs
+            })
+            e_lbl = f"E({e_lams[0]:g}) [Traj-MB]" if len(e_lams) == 1 and np.isfinite(e_lams[0]) else "E(λ) [Traj-MB]"
+            td_lbl = f"TD({td_lams[0]:g}) [Trans-MB]" if len(td_lams) == 1 and np.isfinite(td_lams[0]) else "TD(λ) [Trans-MB]"
+
+            n_envs = len(envs)
+            n_cols = min(5, n_envs)
+            n_rows = int(np.ceil(n_envs / n_cols))
+            fig, axes = plt.subplots(n_rows, n_cols, figsize=(3.9 * n_cols, 3.1 * n_rows), squeeze=False)
+
+            ratios: list[float] = []
+            for idx, env in enumerate(envs):
+                ax = axes[idx // n_cols][idx % n_cols]
+                res_e = runs_traj[env]["e_lambda_exact"]["global"]
+                res_td = runs_trans[env]["td_lambda"]["global"]
+
+                ret_e = np.asarray(res_e["returned_episode_returns"], dtype=np.float64)
+                ret_td = np.asarray(res_td["returned_episode_returns"], dtype=np.float64)
+                if ret_e.ndim == 1:
+                    ret_e = ret_e[None, :]
+                if ret_td.ndim == 1:
+                    ret_td = ret_td[None, :]
+
+                mean_e = ret_e.mean(axis=0)
+                sem_e = ret_e.std(axis=0) / max(np.sqrt(ret_e.shape[0]), 1.0)
+                mean_td = ret_td.mean(axis=0)
+                sem_td = ret_td.std(axis=0) / max(np.sqrt(ret_td.shape[0]), 1.0)
+
+                x_e = np.arange(1, len(mean_e) + 1) * bs_traj.get(env, 1)
+                x_td = np.arange(1, len(mean_td) + 1) * bs_trans.get(env, 1)
+
+                ax.plot(x_e, mean_e, color="#7C3AED", lw=2.1, label=e_lbl)
+                ax.fill_between(x_e, mean_e - sem_e, mean_e + sem_e, color="#7C3AED", alpha=0.16)
+                ax.plot(x_td, mean_td, color="#2563EB", lw=2.0, ls="--", label=td_lbl)
+                ax.fill_between(x_td, mean_td - sem_td, mean_td + sem_td, color="#2563EB", alpha=0.14)
+
+                r_val = _signed_ratio(float(res_e["auc_mean"]), float(res_td["auc_mean"]))
+                ratios.append(r_val)
+                pct = (r_val - 1.0) * 100.0
+                ax.set_title(f"{_short_env(env)} ({pct:+.1f}%)", fontsize=9.8, fontweight="bold")
+                ax.set_xlabel("Env Steps", fontsize=8.5)
+                if idx % n_cols == 0:
+                    ax.set_ylabel("Episode Return", fontsize=8.5)
+                ax.grid(True, linestyle=":", alpha=0.4)
+
+            for idx in range(n_envs, n_rows * n_cols):
+                axes[idx // n_cols][idx % n_cols].axis("off")
+
+            handles, labels = axes[0][0].get_legend_handles_labels()
+            if handles:
+                fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.995), ncol=2, frameon=False, fontsize=10.0)
+            wins = sum(1 for v in ratios if v > 1.005)
+            losses = sum(1 for v in ratios if v < 0.995)
+            fig.suptitle(
+                f"Strongest vs. Strongest on Brax: {e_lbl} vs. {td_lbl}\n"
+                f"AUC IQM = {_iqm(ratios):.3f} ({(_iqm(ratios)-1)*100:+.1f}%) | Mean = {np.mean(ratios):.3f} | {wins}W–{losses}L (n={n_envs})",
+                fontsize=11.5,
+                fontweight="bold",
+                y=1.05,
+            )
+            fig.tight_layout(rect=[0, 0, 1, 0.94])
+            out_lc = os.path.join(save_dir, "strongest_e_vs_td_learning_curves.pdf")
+            fig.savefig(out_lc, format="pdf", bbox_inches="tight")
+            plt.close(fig)
+            print(f"[Plot] Saved {out_lc} (IQM={_iqm(ratios):.3f}, {wins}W-{losses}L)")
+
+    # --- 2 & 3. Per-λ Comparison (E(λ) Traj-MB vs. TD(λ) Trans-MB) ---
+    lam_order = ["0.0", "0.4", "0.8", "0.95"]
+    lam_floats = [0.0, 0.4, 0.8, 0.95]
+
+    auc_traj: dict[tuple[str, str], float] = {}
+    auc_trans: dict[tuple[str, str], float] = {}
+    all_envs: set[str] = set()
+
+    for r in rows:
+        v = _to_float(r.get("auc_mean"))
+        if not np.isfinite(v):
+            continue
+        if r["suite"] == "brax_traj_mb":
+            if r["eval_mode"] == "global" and r["method"] == "e_0_v_aux":
+                auc_traj[(r["env"], "0.0")] = v
+                all_envs.add(r["env"])
+            elif r["eval_mode"] == "per_lambda" and r["method"] == "e_lambda_exact":
+                for l in ("0.4", "0.8", "0.95"):
+                    if r.get("tag") == f"lam={l}":
+                        auc_traj[(r["env"], l)] = v
+                        all_envs.add(r["env"])
+        elif r["suite"] == "brax":
+            if r["eval_mode"] == "global" and r["method"] == "td_0":
+                auc_trans[(r["env"], "0.0")] = v
+                all_envs.add(r["env"])
+            elif r["eval_mode"] == "per_lambda" and r["method"] == "td_lambda":
+                for l in ("0.4", "0.8", "0.95"):
+                    if r.get("tag") == f"lam={l}":
+                        auc_trans[(r["env"], l)] = v
+                        all_envs.add(r["env"])
+
+    envs_sorted = sorted(all_envs)
+    by_lam: dict[str, list[tuple[str, float]]] = {l: [] for l in lam_order}
+    for l in lam_order:
+        for env in envs_sorted:
+            ev = auc_traj.get((env, l), float("nan"))
+            tv = auc_trans.get((env, l), float("nan"))
+            ratio = _signed_ratio(ev, tv)
+            if np.isfinite(ratio):
+                by_lam[l].append((env, ratio))
+
+    if any(len(v) > 0 for v in by_lam.values()):
+        # 2a. Aggregate Per-λ Box & IQM Plot
+        fig, ax = plt.subplots(figsize=(7.6, 5.2))
+        y_floor, y_cap = 0.78, 2.20
+        raw_lists = [[p[1] for p in by_lam[l]] for l in lam_order]
+        clip_lists = [[min(max(v, y_floor), y_cap) for v in vs] for vs in raw_lists]
+
+        bp = ax.boxplot(
+            clip_lists,
+            positions=np.arange(len(lam_order)),
+            widths=0.45,
+            patch_artist=True,
+            showfliers=False,
+            medianprops={"color": "#111827", "linewidth": 2.0},
+            whiskerprops={"color": "#475569", "linewidth": 1.2},
+            capprops={"color": "#475569", "linewidth": 1.2},
+        )
+        for patch in bp["boxes"]:
+            patch.set_facecolor("#7C3AED")
+            patch.set_alpha(0.22)
+            patch.set_edgecolor("#7C3AED")
+            patch.set_linewidth(1.5)
+
+        rng = np.random.default_rng(11)
+        iqms: list[float] = []
+        for i, l in enumerate(lam_order):
+            pts_l = by_lam[l]
+            vals_l = [p[1] for p in pts_l]
+            iqm_v = _iqm(vals_l)
+            iqms.append(iqm_v)
+            jitter = rng.uniform(-0.14, 0.14, size=len(pts_l))
+            for j_off, (env, v) in zip(jitter, pts_l):
+                yv = min(max(v, y_floor), y_cap)
+                ax.scatter(i + j_off, yv, color="#7C3AED", s=44, alpha=0.88, edgecolors="white", linewidths=0.6, zorder=4)
+                ax.annotate(_short_env(env), (i + j_off, yv), fontsize=6.5, alpha=0.75, xytext=(3, 2), textcoords="offset points")
+            wins = sum(1 for v in vals_l if v > 1.005)
+            losses = sum(1 for v in vals_l if v < 0.995)
+            if vals_l:
+                ax.text(
+                    i,
+                    y_floor + 0.02,
+                    f"IQM {(iqm_v-1)*100:+.1f}%\n{wins}W-{losses}L (n={len(vals_l)})",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.0,
+                    bbox={"boxstyle": "round,pad=0.22", "facecolor": "white", "alpha": 0.92, "edgecolor": "#CBD5E1"},
+                )
+
+        ax.plot(
+            np.arange(len(lam_order)),
+            [min(v, y_cap) if np.isfinite(v) else np.nan for v in iqms],
+            color="#F59E0B",
+            marker="D",
+            markersize=7.5,
+            markeredgecolor="#111827",
+            linewidth=2.0,
+            label="IQM Trend",
+            zorder=5,
+        )
+        ax.axhline(1.0, color="#DC2626", linestyle="--", linewidth=1.4, label="TD(λ) [Trans-MB] Baseline (= 1.0)", zorder=2)
+        ax.set_xticks(np.arange(len(lam_order)))
+        ax.set_xticklabels([f"λ = {l}" for l in lam_order], fontsize=9.5, fontweight="bold")
+        ax.set_ylim(y_floor, y_cap + 0.06)
+        ax.set_ylabel("Relative AUC: $E(\\lambda)$ [Traj-MB] / $\\mathrm{TD}(\\lambda)$ [Trans-MB]", fontsize=9.8)
+        ax.set_title("Strongest vs. Strongest Per-$\\lambda$: $E(\\lambda)$ [Traj-MB] vs. $\\mathrm{TD}(\\lambda)$ [Trans-MB]", fontsize=10.8, fontweight="bold")
+        ax.grid(axis="y", linestyle=":", alpha=0.45)
+        ax.legend(loc="upper right", fontsize=8.5, frameon=True)
+        fig.tight_layout()
+        out_pl = os.path.join(save_dir, "strongest_e_vs_td_per_lambda.pdf")
+        fig.savefig(out_pl, format="pdf", bbox_inches="tight")
+        plt.close(fig)
+        print(f"[Plot] Saved {out_pl}")
+
+        # 2b. Per-Environment AUC vs. λ Curves (10-panel grid)
+        n_e = len(envs_sorted)
+        n_c = min(5, n_e)
+        n_r = int(np.ceil(n_e / n_c))
+        fig, axes = plt.subplots(n_r, n_c, figsize=(3.7 * n_c, 2.9 * n_r), squeeze=False)
+        for idx, env in enumerate(envs_sorted):
+            ax = axes[idx // n_c][idx % n_c]
+            ex, ey = [], []
+            tx, ty = [], []
+            for lf, ls in zip(lam_floats, lam_order):
+                if (env, ls) in auc_traj:
+                    ex.append(lf)
+                    ey.append(auc_traj[(env, ls)])
+                if (env, ls) in auc_trans:
+                    tx.append(lf)
+                    ty.append(auc_trans[(env, ls)])
+            if ex:
+                ax.plot(ex, ey, color="#7C3AED", marker="o", markersize=5.0, lw=2.1, label="E(λ) [Traj-MB]")
+            if tx:
+                ax.plot(tx, ty, color="#2563EB", marker="s", markersize=4.5, lw=1.9, ls="--", label="TD(λ) [Trans-MB]")
+            ax.set_title(_short_env(env), fontsize=9.8, fontweight="bold")
+            ax.set_xticks(lam_floats)
+            ax.set_xticklabels(lam_order, fontsize=8.0)
+            ax.set_xlabel("λ", fontsize=8.5)
+            if idx % n_c == 0:
+                ax.set_ylabel("AUC Return", fontsize=8.5)
+            ax.grid(True, linestyle=":", alpha=0.4)
+
+        for idx in range(n_e, n_r * n_c):
+            axes[idx // n_c][idx % n_c].axis("off")
+
+        handles, labels = axes[0][0].get_legend_handles_labels()
+        if handles:
+            fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.995), ncol=2, frameon=False, fontsize=10.0)
+        fig.suptitle(
+            "Strongest vs. Strongest Per-Environment AUC vs. $\\lambda$: $E(\\lambda)$ [Traj-MB] vs. $\\mathrm{TD}(\\lambda)$ [Trans-MB]",
+            fontsize=11.5,
+            fontweight="bold",
+            y=1.03,
+        )
+        fig.tight_layout(rect=[0, 0, 1, 0.94])
+        out_ple = os.path.join(save_dir, "strongest_e_vs_td_per_lambda_envs.pdf")
+        fig.savefig(out_ple, format="pdf", bbox_inches="tight")
+        plt.close(fig)
+        print(f"[Plot] Saved {out_ple}")
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Compile cross-suite Stage 2 results & publication scatters")
     p.add_argument("--out_root", type=str, default="results/pipeline")
@@ -1484,6 +1750,7 @@ def main() -> None:
     _generate_item5_all_variants(rows=rows, save_dir=save_dir)
     _generate_traj_mb_master_table(rows=rows, save_dir=save_dir)
     _generate_traj_mb_matched_lambda(rows=rows, save_dir=save_dir)
+    _generate_strongest_e_vs_td_brax(out_root=args.out_root, rows=rows, save_dir=save_dir)
     _plot_rotation_per_lambda(
         rows=rows,
         out_pdf=os.path.join(save_dir, "rotation_per_lambda.pdf"),
