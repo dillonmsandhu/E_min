@@ -19,7 +19,7 @@ export PYTHONPATH="$REPO_ROOT:${PYTHONPATH}"
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export PYTHONUNBUFFERED=1
 
-SUITE=${SUITE:?Must set SUITE (brax|mjx_locomotion|octax|minatar|gymnax)}
+SUITE=${SUITE:?Must set SUITE (brax|mjx_locomotion|octax|minatar|gymnax|atari)}
 ENV_NAME=${1:?Must pass ENV_NAME as $1}
 OUT_ROOT=${OUT_ROOT:-"results/pipeline"}
 CONFIGS_DIR=${CONFIGS_DIR:-"configs/tuned"}
@@ -31,6 +31,12 @@ resolve_python() {
             return
         elif [ -f "/home/users/ds541/.pyenv/versions/mjx/bin/python" ]; then
             echo "/home/users/ds541/.pyenv/versions/mjx/bin/python"
+            return
+        fi
+    fi
+    if [[ "$SUITE" == atari* ]]; then
+        if [ -f "/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python" ]; then
+            echo "/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python"
             return
         fi
     fi
@@ -59,6 +65,7 @@ EXTRA_ARGS=()
 [ -n "${NORMALIZE_REW:-}" ] && EXTRA_ARGS+=(--normalize_rew "$NORMALIZE_REW")
 [ -n "${TOTAL_TIMESTEPS:-}" ] && [ "$TOTAL_TIMESTEPS" != "auto" ] && EXTRA_ARGS+=(--total_timesteps "$TOTAL_TIMESTEPS")
 [ -n "${LAMBDAS:-}" ] && EXTRA_ARGS+=(--lambdas $LAMBDAS)
+[ "${NO_GLOBAL:-0}" = "1" ] && EXTRA_ARGS+=(--no_global)
 [ "${NO_PER_LAMBDA:-0}" = "1" ] && EXTRA_ARGS+=(--no_per_lambda)
 [ "${SHARD_BY_ALGO:-0}" = "1" ] && EXTRA_ARGS+=(--shard_by_algo)
 

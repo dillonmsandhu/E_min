@@ -63,6 +63,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Algorithms to evaluate (base + inherited ablations, e.g. td_0 e_0_v_aux td_lambda e_lambda_v_aux bsmc_v_aux e_0_rot_gated e_lambda_rot_gated)",
     )
     p.add_argument("--lambdas", nargs="+", type=float, default=None, help="Per-λ configs to also evaluate")
+    p.add_argument("--no_global", action="store_true", help="Skip global evaluation runs (run only per-λ)")
     p.add_argument("--no_per_lambda", action="store_true", help="Skip per-λ evaluation runs")
     p.add_argument("--actor_lr", type=float, default=None)
     p.add_argument("--gae_lambda", type=float, default=None)
@@ -196,6 +197,7 @@ def main() -> None:
                 seed_chunk_size=seed_chunk,
                 uses_mjx_dynamic_cache=spec.uses_mjx_dynamic_cache,
                 compiled_cache=compiled_cache,
+                supports_vmap=spec.supports_vmap,
             )
             res["params"] = params
             res["config"] = cfg
@@ -211,24 +213,25 @@ def main() -> None:
             return res
 
         # 1. Global suite-wide config runs (strictly 1 tag = "global" per algo -> zero per-env tuning)
-        for algo in algos:
-            global_runs[env].setdefault(algo, {})
-            res = _get_or_run(algo, global_cfgs[algo], label="global")
-            global_runs[env][algo]["global"] = res
-            with open(global_pkl, "wb") as f:
-                pickle.dump(
-                    {
-                        "suite": args.suite,
-                        "stage": "stage2_eval_global",
-                        "runs": global_runs,
-                        "timesteps": {env: env_ts},
-                        "batch_sizes": {env: bs},
-                        "method_keys": algos,
-                        "master_seed": master_seed,
-                        "n_seeds": n_seeds,
-                    },
-                    f,
-                )
+        if not args.no_global:
+            for algo in algos:
+                global_runs[env].setdefault(algo, {})
+                res = _get_or_run(algo, global_cfgs[algo], label="global")
+                global_runs[env][algo]["global"] = res
+                with open(global_pkl, "wb") as f:
+                    pickle.dump(
+                        {
+                            "suite": args.suite,
+                            "stage": "stage2_eval_global",
+                            "runs": global_runs,
+                            "timesteps": {env: env_ts},
+                            "batch_sizes": {env: bs},
+                            "method_keys": algos,
+                            "master_seed": master_seed,
+                            "n_seeds": n_seeds,
+                        },
+                        f,
+                    )
 
         # 2. Per-λ suite-wide config runs (strictly 1 tag per λ -> zero per-env tuning)
         if not args.no_per_lambda:
