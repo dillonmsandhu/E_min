@@ -1807,49 +1807,62 @@ def _generate_per_lambda_head_to_head_suite(
         "tdrc_lambda": "tdrc_0",
     }
 
-    n_envs = len(envs)
-    n_cols = min(3, n_envs)
-    n_rows = int(np.ceil(n_envs / n_cols))
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.3 * n_cols, 3.2 * n_rows), squeeze=False)
-    plot_keys = [ref_key] + lam_methods
-    for r_idx, env in enumerate(envs):
-        r, c = divmod(r_idx, n_cols)
-        ax = axes[r][c]
-        for k in plot_keys:
-            meta = get_algo_meta(k)
-            ys, es = [], []
-            for lmb in curve_lambdas:
-                if abs(lmb) < 1e-9:
-                    z_key = zero_map.get(k)
-                    cands = list(all_runs[env].get(z_key, {}).values()) if z_key and z_key in method_keys else []
-                else:
-                    cands = [
-                        res for res in all_runs[env].get(k, {}).values()
-                        if (lv := _extract_run_lambda(res.get("params", {}))) is not None and abs(lv - lmb) < 1e-6
-                    ]
-                if cands:
-                    best = max(cands, key=lambda res: res["auc_mean"])
-                    ys.append(best["auc_mean"])
-                    es.append(best["auc_std"])
-                else:
-                    ys.append(np.nan)
-                    es.append(np.nan)
-            ax.plot(curve_lambdas, ys, marker="o", markersize=4.5, lw=2.0, ls=meta["ls"], color=meta["color"], label=meta["label"])
-        ax.set_title(ENV_TITLES.get(env, env), fontsize=10.5, fontweight="bold")
-        ax.set_xlabel("λ")
-        ax.set_ylabel("AUC Return")
-        ax.set_xticks(curve_lambdas)
-        ax.grid(True, alpha=0.3)
-        if r_idx == 0:
-            ax.legend(loc="best", fontsize=7.5)
-    for idx in range(n_envs, n_rows * n_cols):
-        r, c = divmod(idx, n_cols)
-        axes[r][c].axis("off")
-    fig.suptitle(f"{suite_title}: Per-Environment Matched-λ AUC", fontsize=12.5, fontweight="bold", y=1.01)
-    plt.tight_layout()
-    plt.savefig(os.path.join(plots_dir, "per_lambda_head_to_head.png"), bbox_inches="tight", dpi=300)
-    plt.savefig(os.path.join(plots_dir, "per_lambda_head_to_head.pdf"), bbox_inches="tight")
-    plt.close()
+    def _render_per_lambda_env_grid(keys_to_plot: list[str], title_str: str, out_stem: str) -> None:
+        n_envs = len(envs)
+        n_cols = min(3, n_envs)
+        n_rows = int(np.ceil(n_envs / n_cols))
+        fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.3 * n_cols, 3.2 * n_rows), squeeze=False)
+        for r_idx, env in enumerate(envs):
+            r, c = divmod(r_idx, n_cols)
+            ax = axes[r][c]
+            for k in keys_to_plot:
+                meta = get_algo_meta(k)
+                ys = []
+                for lmb in curve_lambdas:
+                    if abs(lmb) < 1e-9:
+                        z_key = zero_map.get(k)
+                        cands = list(all_runs[env].get(z_key, {}).values()) if z_key and z_key in method_keys else []
+                    else:
+                        cands = [
+                            res for res in all_runs[env].get(k, {}).values()
+                            if (lv := _extract_run_lambda(res.get("params", {}))) is not None and abs(lv - lmb) < 1e-6
+                        ]
+                    if cands:
+                        best = max(cands, key=lambda res: res["auc_mean"])
+                        ys.append(best["auc_mean"])
+                    else:
+                        ys.append(np.nan)
+                ax.plot(curve_lambdas, ys, marker="o", markersize=4.5, lw=2.0, ls=meta["ls"], color=meta["color"], label=meta["label"])
+            ax.set_title(ENV_TITLES.get(env, env), fontsize=10.5, fontweight="bold")
+            ax.set_xlabel("λ")
+            ax.set_ylabel("AUC Return")
+            ax.set_xticks(curve_lambdas)
+            ax.grid(True, alpha=0.3)
+            if r_idx == 0:
+                ax.legend(loc="best", fontsize=8.0)
+        for idx in range(n_envs, n_rows * n_cols):
+            r, c = divmod(idx, n_cols)
+            axes[r][c].axis("off")
+        fig.suptitle(title_str, fontsize=12.5, fontweight="bold", y=1.01)
+        plt.tight_layout()
+        plt.savefig(os.path.join(plots_dir, f"{out_stem}.png"), bbox_inches="tight", dpi=300)
+        plt.savefig(os.path.join(plots_dir, f"{out_stem}.pdf"), bbox_inches="tight")
+        plt.close()
+
+    _render_per_lambda_env_grid(
+        [ref_key] + lam_methods,
+        f"{suite_title}: Per-Environment Matched-λ AUC",
+        "per_lambda_head_to_head",
+    )
+
+    primary_e_key = "e_lambda_exact" if "e_lambda_exact" in lam_methods else ("e_lambda_v_aux" if "e_lambda_v_aux" in lam_methods else None)
+    if primary_e_key is not None:
+        e_lbl = get_algo_meta(primary_e_key)["label"]
+        _render_per_lambda_env_grid(
+            [ref_key, primary_e_key],
+            f"{suite_title}: {e_lbl} vs. {ref_lbl} Across λ",
+            "per_lambda_head_to_head_e_vs_td",
+        )
 
 
 def _generate_bsmc_regime_comparison(
