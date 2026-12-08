@@ -18,6 +18,7 @@ Enforces strict parity invariants:
 from __future__ import annotations
 
 import copy
+import gc
 import json
 import os
 import time
@@ -96,6 +97,7 @@ class SuiteSpec:
         "e_lambda_rot_gated",
     )
     default_select_max_grad_norm: float | None = 1.0
+    supports_vmap: bool = True
 
 
 SUITES: dict[str, SuiteSpec] = {
@@ -468,6 +470,38 @@ SUITES: dict[str, SuiteSpec] = {
         stage2_algos=("pqn", "sarsa_lambda", "e_0_v_aux", "e_0_dir_marg", "e_lambda_v_aux"),
         default_select_max_grad_norm=None,
     ),
+    "atari": SuiteSpec(
+        name="atari",
+        title="Atari-5 Sticky-Actions V-PPO (Held-Out Global Config)",
+        tune_envs=(
+            "BattleZone-v5",
+            "DoubleDunk-v5",
+            "NameThisGame-v5",
+            "Phoenix-v5",
+            "Qbert-v5",
+        ),
+        eval_envs=(
+            "BattleZone-v5",
+            "DoubleDunk-v5",
+            "NameThisGame-v5",
+            "Phoenix-v5",
+            "Qbert-v5",
+        ),
+        is_brax_style=False,
+        uses_mjx_dynamic_cache=False,
+        supports_vmap=False,
+        critic_lrs=(1e-4, 2.5e-4, 1e-3),
+        critic_epochs=(4, 8),
+        max_grad_norms=(1.0,),
+        lambdas=(0.4, 0.8, 0.95, 1.0),
+        actor_lr=2.5e-4,
+        gae_lambda=0.95,
+        stage1_seeds=3,
+        stage2_seeds=5,
+        stage2_seed_chunk=1,
+        stage1_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_v_aux"),
+        stage2_algos=("td_0", "e_0_v_aux", "td_lambda", "e_lambda_v_aux", "mc"),
+    ),
 }
 
 
@@ -665,6 +699,28 @@ def load_suite_backend(suite_name: str) -> tuple[Callable, Callable[[str, SuiteS
 
         return make_pqn_train, build_cfg, get_env_default_timesteps
 
+    if suite_name == "atari":
+        from atari_rl.algos.ppo import make_train as make_ppo_train
+        from scripts.atari.sweep_v_ppo.sweep_v_ppo import (
+            build_base_config as atari_base_cfg,
+            get_env_default_timesteps,
+        )
+
+        def build_cfg(env_name: str, spec: SuiteSpec, overrides: dict[str, Any]) -> dict[str, Any]:
+            cfg = atari_base_cfg(
+                env_name=env_name,
+                actor_lr=overrides.get("actor_lr", spec.actor_lr),
+                gae_lambda=overrides.get("gae_lambda", spec.gae_lambda),
+                num_envs=overrides.get("num_envs", 32),
+                num_steps=overrides.get("num_steps", 128),
+                minibatch_size=overrides.get("minibatch_size", 512),
+                aux_vf_coef=overrides.get("aux_vf_coef", spec.aux_vf_coef),
+                sticky_action_prob=overrides.get("sticky_action_prob", 0.25),
+            )
+            return enforce_parity(cfg, vf_coef=spec.vf_coef)
+
+        return make_ppo_train, build_cfg, get_env_default_timesteps
+
     raise ValueError(f"Unsupported suite '{suite_name}'.")
 
 
@@ -736,12 +792,87 @@ def run_candidate_chunked(
     seed_chunk_size: int,
     uses_mjx_dynamic_cache: bool = False,
     compiled_cache: dict[tuple, Any] | None = None,
+    supports_vmap: bool = True,
 ) -> dict[str, Any]:
     """
     Runs a candidate across `seed_keys`, chunking the vmap over `seed_chunk_size`
-    so Stage 2 can safely run 10+ held-out seeds without GPU OOM.
+    when `supports_vmap=True`, or running seeds sequentially when `supports_vmap=False`
+    (required for C++/XLA EnvPool Atari environments).
     """
     n_seeds = int(seed_keys.shape[0])
+    ret_chunks: list[np.ndarray] = []
+    extra_chunks: dict[str, list[np.ndarray]] = {}
+    compile_time = 0.0
+    train_time = 0.0
+
+    if not supports_vmap:
+        for i in range(n_seeds):
+            seed_key = seed_keys[i]
+            env_seed = int(jax.random.randint(seed_key, (), 0, 2**31 - 1))
+            cfg_seed = {**cfg, "SEED": env_seed}
+            train_fn = make_train_fn(cfg_seed)
+            compiled = None
+            try:
+                t_comp0 = time.time()
+                compiled = jax.jit(train_fn).lower(seed_key).compile()
+                compile_time += time.time() - t_comp0
+
+                t_train0 = time.time()
+                out = compiled(seed_key)
+                metrics = out["metrics"]
+                jax.tree_util.tree_map(
+                    lambda x: x.block_until_ready() if hasattr(x, "block_until_ready") else x,
+                    metrics[metric_key],
+                )
+                train_time += time.time() - t_train0
+
+                ret = np.asarray(metrics[metric_key])
+                if ret.ndim == 1:
+                    ret = ret[None, :]
+                ret_chunks.append(ret)
+
+                for extra_key in DIAGNOSTIC_KEYS:
+                    if extra_key in metrics:
+                        arr = np.asarray(metrics[extra_key])
+                        if arr.ndim == 1:
+                            arr = arr[None, :]
+                        extra_chunks.setdefault(extra_key, []).append(arr)
+            finally:
+                if hasattr(train_fn, "close"):
+                    train_fn.close()
+                if compiled is not None:
+                    del compiled
+                del train_fn
+                gc.collect()
+                jax.clear_caches()
+
+        elapsed = compile_time + train_time
+        total_timesteps = int(cfg["TOTAL_TIMESTEPS"])
+        train_time_per_seed = train_time / max(n_seeds, 1)
+        sps = (float(total_timesteps) * float(n_seeds)) / max(train_time, 1e-8)
+
+        returns = np.concatenate(ret_chunks, axis=0)
+        seed_aucs = returns.mean(axis=-1)
+        seed_finals = returns[:, -1]
+
+        result: dict[str, Any] = {
+            "returned_episode_returns": returns,
+            "auc_mean": float(seed_aucs.mean()),
+            "auc_std": float(seed_aucs.std()),
+            "final_mean": float(seed_finals.mean()),
+            "final_std": float(seed_finals.std()),
+            "elapsed_time": float(elapsed),
+            "compile_time": float(compile_time),
+            "train_time": float(train_time),
+            "train_time_per_seed": float(train_time_per_seed),
+            "sps": float(sps),
+            "total_timesteps": total_timesteps,
+            "n_seeds": int(n_seeds),
+        }
+        for extra_key, chunks in extra_chunks.items():
+            result[extra_key] = np.concatenate(chunks, axis=0)
+        return result
+
     chunk = max(1, min(int(seed_chunk_size), n_seeds))
 
     first_chunk = min(chunk, n_seeds)

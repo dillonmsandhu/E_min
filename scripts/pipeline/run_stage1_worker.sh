@@ -19,7 +19,7 @@ export PYTHONPATH="$REPO_ROOT:${PYTHONPATH}"
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export PYTHONUNBUFFERED=1
 
-SUITE=${SUITE:?Must set SUITE (brax|mjx_locomotion|octax|minatar|gymnax)}
+SUITE=${SUITE:?Must set SUITE (brax|mjx_locomotion|octax|minatar|gymnax|atari)}
 ENV_NAME=${1:?Must pass ENV_NAME as $1}
 ALGO=${2:?Must pass ALGO as $2}
 OUT_ROOT=${OUT_ROOT:-"results/pipeline"}
@@ -31,6 +31,12 @@ resolve_python() {
             return
         elif [ -f "/home/users/ds541/.pyenv/versions/mjx/bin/python" ]; then
             echo "/home/users/ds541/.pyenv/versions/mjx/bin/python"
+            return
+        fi
+    fi
+    if [[ "$SUITE" == atari* ]]; then
+        if [ -f "/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python" ]; then
+            echo "/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python"
             return
         fi
     fi

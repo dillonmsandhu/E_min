@@ -13,11 +13,11 @@
 # Usage:
 #   ./scripts/pipeline/submit_pipeline.sh <suite> [--stage2-only] [--dry-run]
 #
-# Suites: brax | mjx_locomotion | octax | minatar | gymnax
+# Suites: brax | mjx_locomotion | octax | minatar | gymnax | atari
 
 set -e
 
-SUITE=${1:?Usage: $0 <brax|mjx_locomotion|octax|minatar|gymnax> [--stage2-only] [--dry-run]}
+SUITE=${1:?Usage: $0 <brax|mjx_locomotion|octax|minatar|gymnax|atari> [--stage2-only] [--dry-run]}
 shift
 
 STAGE2_ONLY=0
@@ -50,6 +50,18 @@ if [[ "$SUITE" == mjx* ]]; then
     else
         PYTHON="python3"
     fi
+elif [[ "$SUITE" == atari* ]]; then
+    if [ -f "/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python" ]; then
+        PYTHON="/home/users/ds541/.pyenv/versions/3.10.15/envs/atari-env/bin/python"
+    elif [ -f "/home/users/ds541/.pyenv/versions/3.10.15/envs/gymnax/bin/python" ]; then
+        PYTHON="/home/users/ds541/.pyenv/versions/3.10.15/envs/gymnax/bin/python"
+    elif [ -f "/Users/dillonsandhu/.pyenv/versions/gymnax/bin/python" ]; then
+        PYTHON="/Users/dillonsandhu/.pyenv/versions/gymnax/bin/python"
+    elif [ -f "/Users/dillonsandhu/.pyenv/versions/purejaxrl/bin/python" ]; then
+        PYTHON="/Users/dillonsandhu/.pyenv/versions/purejaxrl/bin/python"
+    else
+        PYTHON="python3"
+    fi
 else
     if [ -f "/home/users/ds541/.pyenv/versions/3.10.15/envs/gymnax/bin/python" ]; then
         PYTHON="/home/users/ds541/.pyenv/versions/3.10.15/envs/gymnax/bin/python"
@@ -68,10 +80,15 @@ EVAL_ENVS=${EVAL_ENVS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry impo
 STAGE1_ALGOS=${STAGE1_ALGOS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').stage1_algos))")}
 STAGE2_ALGOS=${STAGE2_ALGOS:-$("$PYTHON" -c "from scripts.pipeline.suite_registry import get_suite_spec; print(' '.join(get_suite_spec('$SUITE').stage2_algos))")}
 GPU_GRES=${GPU_GRES:-auto}
-CPUS_GPU=${CPUS_GPU:-2}
 
-# Suite-appropriate SLURM wall-clock & RAM defaults (overridable via env vars)
+# Suite-appropriate SLURM wall-clock, CPU & RAM defaults (overridable via env vars)
 case "$SUITE" in
+    atari*)
+        TIME_S1=${TIME_S1:-"24:00:00"}
+        TIME_S2=${TIME_S2:-"16:00:00"}
+        MEM_GPU=${MEM_GPU:-"32G"}
+        CPUS_GPU=${CPUS_GPU:-4}
+        ;;
     gymnax)
         TIME_S1=${TIME_S1:-"02:00:00"}
         TIME_S2=${TIME_S2:-"01:00:00"}
@@ -113,6 +130,7 @@ case "$SUITE" in
         MEM_GPU=${MEM_GPU:-"24G"}
         ;;
 esac
+CPUS_GPU=${CPUS_GPU:-2}
 
 export SUITE OUT_ROOT CONFIGS_DIR STAGE2_ALGOS REPO_ROOT
 

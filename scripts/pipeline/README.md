@@ -22,7 +22,7 @@ This directory (`scripts/pipeline/`) implements the end-to-end **two-stage exper
 
 ### Run Full Chained Pipeline (Stage 1 $\to$ Select $\to$ Stage 2 $\to$ Consolidate)
 ```bash
-./scripts/pipeline/submit_pipeline.sh <suite>          # brax | mjx_locomotion | octax | minatar | gymnax
+./scripts/pipeline/submit_pipeline.sh <suite>          # brax | mjx_locomotion | octax | minatar | gymnax | atari
 ./scripts/pipeline/submit_pipeline.sh <suite> --dry-run
 ```
 
@@ -110,6 +110,7 @@ Every run across all 5 suites automatically enforces:
 | **`mjx_locomotion`** | 5 Playground locomotion envs (no Brax overlap, $\gamma=0.97$) | Same 5 envs | `clr ∈ {3e-4, 1e-3}` × `cep ∈ {4, 8}` × `gn ∈ {1, 10}` × `λ ∈ {0.6, 0.8, 0.95, 1.0}` | `3 -> 6 [3]` | `20h / 8h`, 2 CPUs, 32G, `a5000` (`a6000` for G1/Humanoid) |
 | **`octax`** | 5 representative visual envs (`pong`, `brix`, `tetris`, `missile`, `tank`) | All 8 Octax envs (3 held-out envs!) | `clr ∈ {1e-4, 3e-4, 1e-3}` × `cep ∈ {4, 8}` × `gn ∈ {1, 10}` × `λ ∈ {0.4, 0.8, 0.95, 1.0}` | `3 -> 10 [5]` | `6h / 3h`, 2 CPUs, 20G, `a5000` |
 | **`minatar`** | All 4 MinAtar envs (`Asterix`, `Breakout`, `Freeway`, `SpaceInvaders`) | Same 4 envs | `clr ∈ {1e-4, 3e-4, 1e-3}` × `cep ∈ {4, 8}` × `gn ∈ {1, 10}` × `λ ∈ {0.4, 0.8, 0.95, 1.0}` | `3 -> 10 [5]` | `6h / 3h`, 2 CPUs, 20G, `a5000` |
+| **`atari`** | Atari-5 sticky-actions (`BattleZone`, `DoubleDunk`, `NameThisGame`, `Phoenix`, `Qbert`, `repeat_action_probability=0.25`) | Same 5 envs | `clr ∈ {1e-4, 2.5e-4, 1e-3}` × `cep ∈ {4, 8}` × `gn ∈ {1}` × `λ ∈ {0.4, 0.8, 0.95, 1.0}` | `3 -> 5 [seq]` | `24h / 16h`, 4 CPUs, 32G, `a5000` |
 | **`gymnax`** *(diagnostic)* | 12 non-MinAtar Gymnax envs (`Acrobot`, `MountainCar`, etc.) | Same 12 envs | `clr ∈ {1e-4, 3e-4, 1e-3}` × `cep ∈ {4, 8}` × `gn ∈ {1, 10}` × `λ ∈ {0.4, 0.8, 0.95, 1.0}` | `3 -> 10 [10]` | `2h / 1h`, 2 CPUs, 16G, `a5000` |
 
 ---
@@ -128,6 +129,7 @@ Every run across all 5 suites automatically enforces:
 ./scripts/pipeline/submit_pipeline.sh octax
 ./scripts/pipeline/submit_pipeline.sh minatar
 ./scripts/pipeline/submit_pipeline.sh gymnax
+./scripts/pipeline/submit_pipeline.sh atari
 ```
 
 ### 3. Re-Run Stage 2 Only (e.g. Testing New Ablations or More Seeds Using Cached Configs)

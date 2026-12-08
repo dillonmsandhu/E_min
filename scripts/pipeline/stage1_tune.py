@@ -146,6 +146,7 @@ def main() -> None:
                     seed_chunk_size=seed_chunk,
                     uses_mjx_dynamic_cache=spec.uses_mjx_dynamic_cache,
                     compiled_cache=compiled_cache,
+                    supports_vmap=spec.supports_vmap,
                 )
                 res["params"] = cand["params"]
                 res["config"] = cfg
