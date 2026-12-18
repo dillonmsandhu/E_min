@@ -11,6 +11,8 @@ Supports:
   - Dual critic heads (`ActorCriticDualCritic`) for debiased E(0) / E(lambda) with `v_aux`.
 """
 
+from __future__ import annotations
+
 from typing import Any, Mapping, NamedTuple, Sequence
 import distrax
 import flax.linen as nn
@@ -159,6 +161,121 @@ def _build_torso(
     return nn.Sequential(layers)
 
 
+class ResNetMLPBlock(nn.Module):
+    """
+    Wang et al. (2025, Fig. 2) residual MLP block:
+      `block_size` (default 4) repeated units of Dense -> LayerNorm -> Swish,
+      with residual skip connection added right after the final activation.
+    """
+    width: int
+    activation_fn: Any
+    kernel_init_type: str = "lecun_uniform"
+    block_size: int = 4
+
+    @nn.compact
+    def __call__(self, x: jax.Array) -> jax.Array:
+        h = x
+        for _ in range(self.block_size):
+            ki = lecun_uniform() if self.kernel_init_type == "lecun_uniform" else orthogonal(jnp.sqrt(2))
+            h = nn.Dense(self.width, kernel_init=ki, bias_init=constant(0.0))(h)
+            h = nn.LayerNorm()(h)
+            h = self.activation_fn(h)
+        return x + h
+
+
+class ResNetMLPTorso(nn.Module):
+    """
+    Wang et al. (2025) deep residual MLP torso:
+      Input projection Dense(width) -> LayerNorm -> act, followed by
+      `depth // block_size` residual blocks (so `depth` equals total Dense layers
+      across residual blocks: depth ∈ {4, 8, 16, 32, 64, ...}).
+    """
+    depth: int
+    width: int
+    activation_fn: Any
+    kernel_init_type: str = "lecun_uniform"
+    block_size: int = 4
+
+    @nn.compact
+    def __call__(self, x: jax.Array) -> jax.Array:
+        if self.depth < self.block_size or self.depth % self.block_size != 0:
+            raise ValueError(
+                f"ResNetMLPTorso depth must be a positive multiple of block_size={self.block_size}, got {self.depth}."
+            )
+        ki = lecun_uniform() if self.kernel_init_type == "lecun_uniform" else orthogonal(jnp.sqrt(2))
+        h = nn.Dense(self.width, kernel_init=ki, bias_init=constant(0.0))(x)
+        h = nn.LayerNorm()(h)
+        h = self.activation_fn(h)
+        n_blocks = self.depth // self.block_size
+        for _ in range(n_blocks):
+            h = ResNetMLPBlock(
+                width=self.width,
+                activation_fn=self.activation_fn,
+                kernel_init_type=self.kernel_init_type,
+                block_size=self.block_size,
+            )(h)
+        return h
+
+
+def _build_torso_for_arch(
+    layer_sizes: Sequence[int],
+    activation_fn,
+    kernel_init_type: str,
+    layer_norm: bool,
+    arch: str,
+    resnet_block_size: int,
+) -> nn.Module:
+    arch_l = arch.lower()
+    if arch_l == "mlp":
+        return _build_torso(layer_sizes, activation_fn, kernel_init_type, layer_norm)
+    if arch_l == "resnet":
+        if not layer_sizes:
+            raise ValueError("ResNet architecture requires non-empty layer_sizes.")
+        widths = set(int(s) for s in layer_sizes)
+        if len(widths) != 1:
+            raise ValueError(f"ResNet architecture requires uniform layer widths, got {layer_sizes}.")
+        return ResNetMLPTorso(
+            depth=len(layer_sizes),
+            width=int(layer_sizes[0]),
+            activation_fn=activation_fn,
+            kernel_init_type=kernel_init_type,
+            block_size=resnet_block_size,
+        )
+    raise ValueError(f"Unsupported network arch '{arch}'. Expected 'mlp' or 'resnet'.")
+
+
+def _build_net_for_arch(
+    layer_sizes: Sequence[int],
+    out_dim: int,
+    activation_fn,
+    kernel_init_type: str,
+    final_ortho_scale: float,
+    layer_norm: bool,
+    arch: str,
+    resnet_block_size: int,
+) -> nn.Sequential:
+    arch_l = arch.lower()
+    if arch_l == "mlp":
+        return _build_mlp(
+            layer_sizes,
+            out_dim=out_dim,
+            activation_fn=activation_fn,
+            kernel_init_type=kernel_init_type,
+            final_ortho_scale=final_ortho_scale,
+            layer_norm=layer_norm,
+        )
+    torso = _build_torso_for_arch(
+        layer_sizes,
+        activation_fn=activation_fn,
+        kernel_init_type=kernel_init_type,
+        layer_norm=layer_norm,
+        arch=arch_l,
+        resnet_block_size=resnet_block_size,
+    )
+    final_ki = lecun_uniform() if kernel_init_type == "lecun_uniform" else orthogonal(final_ortho_scale)
+    return nn.Sequential([torso, nn.Dense(out_dim, kernel_init=final_ki, bias_init=constant(0.0))])
+
+
 class ActorCritic(nn.Module):
     action_dim: int
     activation: str = "swish"
@@ -171,17 +288,21 @@ class ActorCritic(nn.Module):
     layer_norm: bool = False
     policy_obs_key: str = "state"
     value_obs_key: str = "state"
+    arch: str = "mlp"
+    resnet_block_size: int = 4
 
     def setup(self):
         act_fn = _get_activation(self.activation)
         out_dim = 2 * self.action_dim if self.distribution_type == "tanh_normal" else self.action_dim
-        self.actor_net = _build_mlp(
+        self.actor_net = _build_net_for_arch(
             self.policy_hidden_layer_sizes,
             out_dim=out_dim,
             activation_fn=act_fn,
             kernel_init_type=self.kernel_init_type,
             final_ortho_scale=0.01,
             layer_norm=self.layer_norm,
+            arch=self.arch,
+            resnet_block_size=self.resnet_block_size,
         )
         if self.distribution_type == "normal":
             self.log_std = self.param(
@@ -189,13 +310,15 @@ class ActorCritic(nn.Module):
                 lambda key, shape: jnp.full(shape, self.log_std_init),
                 (self.action_dim,),
             )
-        self.critic_net = _build_mlp(
+        self.critic_net = _build_net_for_arch(
             self.value_hidden_layer_sizes,
             out_dim=self.n_value_heads,
             activation_fn=act_fn,
             kernel_init_type=self.kernel_init_type,
             final_ortho_scale=1.0,
             layer_norm=self.layer_norm,
+            arch=self.arch,
+            resnet_block_size=self.resnet_block_size,
         )
 
     def _make_dist(self, actor_out: jax.Array):
@@ -245,17 +368,21 @@ class ActorCriticDualCritic(nn.Module):
     aux_stop_grad_torso: bool = False
     policy_obs_key: str = "state"
     value_obs_key: str = "state"
+    arch: str = "mlp"
+    resnet_block_size: int = 4
 
     def setup(self):
         act_fn = _get_activation(self.activation)
         out_dim = 2 * self.action_dim if self.distribution_type == "tanh_normal" else self.action_dim
-        self.actor_net = _build_mlp(
+        self.actor_net = _build_net_for_arch(
             self.policy_hidden_layer_sizes,
             out_dim=out_dim,
             activation_fn=act_fn,
             kernel_init_type=self.kernel_init_type,
             final_ortho_scale=0.01,
             layer_norm=self.layer_norm,
+            arch=self.arch,
+            resnet_block_size=self.resnet_block_size,
         )
         if self.distribution_type == "normal":
             self.log_std = self.param(
@@ -265,20 +392,24 @@ class ActorCriticDualCritic(nn.Module):
             )
 
         head_ki = lecun_uniform() if self.kernel_init_type == "lecun_uniform" else orthogonal(1.0)
-        self.critic_torso = _build_torso(
+        self.critic_torso = _build_torso_for_arch(
             self.value_hidden_layer_sizes,
             activation_fn=act_fn,
             kernel_init_type=self.kernel_init_type,
             layer_norm=self.layer_norm,
+            arch=self.arch,
+            resnet_block_size=self.resnet_block_size,
         )
         self.critic_head = nn.Dense(1, kernel_init=head_ki, bias_init=constant(0.0))
 
         if not self.shared_torso:
-            self.aux_torso = _build_torso(
+            self.aux_torso = _build_torso_for_arch(
                 self.value_hidden_layer_sizes,
                 activation_fn=act_fn,
                 kernel_init_type=self.kernel_init_type,
                 layer_norm=self.layer_norm,
+                arch=self.arch,
+                resnet_block_size=self.resnet_block_size,
             )
         self.aux_head = nn.Dense(1, kernel_init=head_ki, bias_init=constant(0.0))
 

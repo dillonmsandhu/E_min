@@ -103,6 +103,10 @@ def static_compile_signature(config: dict) -> tuple:
         bool(net_cfg.get("NORMALIZE_REW", False)),
         float(net_cfg.get("MAX_GRAD_NORM", 1.0)),
         bool(config.get("ROT_GATE_ENABLED", False)),
+        net_cfg.get("ARCH", "mlp").lower(),
+        tuple(int(s) for s in net_cfg.get("POLICY_HIDDEN_LAYER_SIZES", ())),
+        tuple(int(s) for s in net_cfg.get("VALUE_HIDDEN_LAYER_SIZES", ())),
+        int(net_cfg.get("RESNET_BLOCK_SIZE", 4)),
     )
 
 
@@ -197,6 +201,8 @@ def make_train(config, dynamic_hparams: bool = False):
         kernel_init_type = net_cfg.get("KERNEL_INIT", "lecun_uniform")
         policy_obs_key = config.get("POLICY_OBS_KEY", "state")
         value_obs_key = config.get("VALUE_OBS_KEY", "state")
+        arch = net_cfg.get("ARCH", "mlp")
+        resnet_block_size = int(net_cfg.get("RESNET_BLOCK_SIZE", 4))
 
         if uses_aux:
             network = ActorCriticDualCritic(
@@ -211,6 +217,8 @@ def make_train(config, dynamic_hparams: bool = False):
                 aux_stop_grad_torso=config.get("AUX_STOP_GRAD_TORSO", False),
                 policy_obs_key=policy_obs_key,
                 value_obs_key=value_obs_key,
+                arch=arch,
+                resnet_block_size=resnet_block_size,
             )
         else:
             network = ActorCritic(
@@ -224,6 +232,8 @@ def make_train(config, dynamic_hparams: bool = False):
                 layer_norm=config.get("LAYER_NORM", False),
                 policy_obs_key=policy_obs_key,
                 value_obs_key=value_obs_key,
+                arch=arch,
+                resnet_block_size=resnet_block_size,
             )
 
         rng, _rng = jax.random.split(rng)
