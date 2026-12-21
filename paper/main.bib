@@ -1,0 +1,321 @@
+@inproceedings{tang2023towards,
+  author    = {Tang, Yunhao and Munos, Rémi},
+  title     = {Towards a better understanding of representation dynamics under TD-learning},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  pages     = {33720--33738},
+  year      = {2023},
+  volume    = {202},
+  series    = {Proceedings of Machine Learning Research},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v202/tang23g.html}
+}
+
+@article{Tsitsiklis1997Analysis,
+  author    = {John N. Tsitsiklis and Benjamin Van Roy},
+  title     = {An Analysis of Temporal-Difference Learning with Function Approximation},
+  journal   = {IEEE Transactions on Automatic Control},
+  volume    = {42},
+  number    = {5},
+  pages     = {674--690},
+  year      = {1997},
+  doi       = {10.1109/9.580874},
+  publisher = {IEEE}
+}
+@article{Sutton2016Emphatic,
+  author  = {Richard S. Sutton and A. Rupam Mahmood and Martha White},
+  title   = {An Emphatic Approach to the Problem of Off-policy Temporal-Difference Learning},
+  journal = {Journal of Machine Learning Research},
+  year    = {2016},
+  volume  = {17},
+  number  = {73},
+  pages   = {1--29},
+  url     = {https://jmlr.org/papers/v17/14-488.html}
+}
+@article{schulman2017proximal,
+  title   = {Proximal policy optimization algorithms},
+  author  = {Schulman, John and Wolski, Filip and Dhariwal, Prafulla and Radford, Alec and Klimov, Oleg},
+  journal = {arXiv preprint arXiv:1707.06347},
+  year    = {2017}
+}
+
+@article{sutton_td,
+  author     = {Sutton, Richard S.},
+  title      = {Learning to Predict by the Methods of Temporal Differences},
+  year       = {1988},
+  issue_date = {August 1988},
+  publisher  = {Kluwer Academic Publishers},
+  address    = {USA},
+  volume     = {3},
+  number     = {1},
+  issn       = {0885-6125},
+  url        = {https://doi.org/10.1023/A:1022633531479},
+  doi        = {10.1023/A:1022633531479},
+  abstract   = {This article introduces a class of incremental learning procedures specialized for prediction – that is, for using past experience with an incompletely known system to predict its future behavior. Whereas conventional prediction-learning methods assign credit by means of the difference between predicted and actual outcomes, the new methods assign credit by means of the difference between temporally successive predictions. Although such temporal-difference methods have been used in Samuel's checker player, Holland's bucket brigade, and the author's Adaptive Heuristic Critic, they have remained poorly understood. Here we prove their convergence and optimality for special cases and relate them to supervised-learning methods. For most real-world prediction problems, temporal-difference methods require less memory and less peak computation than conventional methods and they produce more accurate predictions. We argue that most problems to which supervised learning is currently applied are really prediction problems of the sort to which temporal-difference methods can be applied to advantage.},
+  journal    = {Mach. Learn.},
+  month      = aug,
+  pages      = {9–44},
+  numpages   = {36},
+  keywords   = {prediction, evaluation functions, credit assignment, connectionism, Incremental learning}
+}
+
+@inproceedings{parr2008analysis,
+  author       = {Parr, Ronald and Li, Lihong and Taylor, Gavin and Painter-Wakefield, Christopher and Littman, Michael L.},
+  title        = {An Analysis of Linear Models, Linear Value-Function Approximation, and Feature Selection for Reinforcement Learning},
+  booktitle    = {Proceedings of the 25th International Conference on Machine Learning (ICML)},
+  pages        = {752--759},
+  year         = {2008},
+  organization = {ACM},
+  doi          = {10.1145/1390156.1390251}
+}
+
+
+@online{Ollivier2018Approximate,
+  title       = {Approximate {{Temporal Difference Learning}} Is a {{Gradient Descent}} for {{Reversible Policies}}},
+  author      = {Ollivier, Yann},
+  date        = {2018-05-02},
+  year        = {2018},
+  eprint      = {1805.00869},
+  eprinttype  = {arXiv},
+  eprintclass = {cs.LG},
+  doi         = {10.48550/arXiv.1805.00869},
+  url         = {http://arxiv.org/abs/1805.00869},
+  urldate     = {2026-11-30},
+  abstract    = {In reinforcement learning, temporal difference (TD) is the most direct algorithm to learn the value function of a policy. For large or infinite state spaces, exact representations of the value function are usually not available, and it must be approximated by a function in some parametric family. However, with \textbackslash emph\{nonlinear\} parametric approximations (such as neural networks), TD is not guaranteed to converge to a good approximation of the true value function within the family, and is known to diverge even in relatively simple cases. TD lacks an interpretation as a stochastic gradient descent of an error between the true and approximate value functions, which would provide such guarantees. We prove that approximate TD is a gradient descent provided the current policy is \textbackslash emph\{reversible\}. This holds even with nonlinear approximations. A policy with transition probabilities \$P(s,s')\$ between states is reversible if there exists a function \$μ\$ over states such that \$\textbackslash frac\{P(s,s')\}\{P(s',s)\}=\textbackslash frac\{μ(s')\}\{μ(s)\}\$. In particular, every move can be undone with some probability. This condition is restrictive; it is satisfied, for instance, for a navigation problem in any unoriented graph. In this case, approximate TD is exactly a gradient descent of the \textbackslash emph\{Dirichlet norm\}, the norm of the difference of \textbackslash emph\{gradients\} between the true and approximate value functions. The Dirichlet norm also controls the bias of approximate policy gradient. These results hold even with no decay factor (\$γ=1\$) and do not rely on contractivity of the Bellman operator, thus proving stability of TD even with \$γ=1\$ for reversible policies.},
+  pubstate    = {prepublished},
+  keywords    = {Computer Science - Machine Learning,Mathematics - Optimization and Control,Statistics - Machine Learning},
+  file        = {/Users/dillonsandhu/Zotero/storage/X2LB92EP/Ollivier - 2018 - Approximate Temporal Difference Learning is a Gradient Descent for Reversible Policies.pdf;/Users/dillonsandhu/Zotero/storage/LWX8499B/1805.html}
+}
+
+@article{Barnard1993Temporaldifference,
+  title    = {Temporal-Difference Methods and {{Markov}} Models},
+  author   = {Barnard, Etienne},
+  year     = 1993,
+  month    = apr,
+  journal  = {IEEE Transactions on Systems, Man, and Cybernetics},
+  volume   = {23},
+  pages    = {357--365},
+  doi      = {10.1109/21.229449},
+  abstract = {The relation between temporal-difference training methods and Markov models is explored. This relation is derived from a new perspective, and in this way the particular association between conventional temporal-difference methods and first-order Markov models is explained. The authors then derive a generalization of temporal-difference methods that is suitable for Markov models of higher order. Several issues related to the performance of mismatched temporal-difference methods (i.e., the performance when the temporal-difference method is not specifically designed to match the order of the Markov model) are investigated numerically},
+  file     = {/Users/dillonsandhu/Zotero/storage/JQBKUVQM/Barnard - 1993 - Temporal-difference methods and Markov models.pdf}
+}
+
+@article{Brandfonbrener2020Geometric,
+  title         = {Geometric {{Insights}} into the {{Convergence}} of {{Nonlinear TD Learning}}},
+  author        = {Brandfonbrener, David and Bruna, Joan},
+  year          = 2020,
+  month         = feb,
+  number        = {arXiv:1905.12185},
+  eprint        = {1905.12185},
+  primaryclass  = {cs.LG},
+  publisher     = {arXiv},
+  doi           = {10.48550/arXiv.1905.12185},
+  urldate       = {2026-11-30},
+  abstract      = {While there are convergence guarantees for temporal difference (TD) learning when using linear function approximators, the situation for nonlinear models is far less understood, and divergent examples are known. Here we take a first step towards extending theoretical convergence guarantees to TD learning with nonlinear function approximation. More precisely, we consider the expected learning dynamics of the TD(0) algorithm for value estimation. As the step-size converges to zero, these dynamics are defined by a nonlinear ODE which depends on the geometry of the space of function approximators, the structure of the underlying Markov chain, and their interaction. We find a set of function approximators that includes ReLU networks and has geometry amenable to TD learning regardless of environment, so that the solution performs about as well as linear TD in the worst case. Then, we show how environments that are more reversible induce dynamics that are better for TD learning and prove global convergence to the true value function for well-conditioned function approximators. Finally, we generalize a divergent counterexample to a family of divergent problems to demonstrate how the interaction between approximator and environment can go wrong and to motivate the assumptions needed to prove convergence.},
+  archiveprefix = {arXiv},
+  keywords      = {Computer Science - Machine Learning,Mathematics - Optimization and Control,Statistics - Machine Learning},
+  file          = {/Users/dillonsandhu/Zotero/storage/DPKYHLY4/Brandfonbrener and Bruna - 2020 - Geometric Insights into the Convergence of Nonlinear TD Learning.pdf;/Users/dillonsandhu/Zotero/storage/NK6K26YL/1905.html}
+}
+
+
+@article{DurugkarTD,
+  title    = {{{TD Learning}} with {{Constrained Gradients}}},
+  author   = {Durugkar, Ishan and Stone, Peter},
+  abstract = {Temporal Difference Learning with function approximation is known to be unstable. Previous work like Sutton et al. (2009b) and Sutton et al. (2009a) has presented alternative objectives that are stable to minimize for policy evaluation. However, for control, TD-learning with neural networks requires various tricks such as using a target network that updates slowly (Mnih et al., 2015). In this work we propose a constraint on the TD update that minimizes change to the target values. This constraint can be applied to the gradients of any TD objective, and can be easily applied to nonlinear function approximation. We validate this update by applying our technique to deep Q-learning, and training without a target network. We also show that adding this constraint on Baird's counterexample keeps Constrained TD-learning from diverging.},
+  langid   = {english},
+  file     = {/Users/dillonsandhu/Zotero/storage/J9VY3UGT/Durugkar and Stone - TD Learning with Constrained Gradients.pdf}
+}
+
+@inproceedings{Bengio2020Interference,
+  title     = {Interference and {{Generalization}} in {{Temporal Difference Learning}}},
+  booktitle = {Proceedings of the 37th {{International Conference}} on {{Machine Learning}}},
+  author    = {Bengio, Emmanuel and Pineau, Joelle and Precup, Doina},
+  year      = 2020,
+  month     = nov,
+  pages     = {767--777},
+  publisher = {PMLR},
+  issn      = {2640-3498},
+  urldate   = {2026-11-28},
+  abstract  = {We study the link between generalization and interference in temporal-difference (TD) learning. Interference is defined as the inner product of two different gradients, representing their alignment; this quantity emerges as being of interest from a variety of observations about neural networks, parameter sharing and the dynamics of learning. We find that TD easily leads to low-interference, under-generalizing parameters, while the effect seems reversed in supervised learning. We hypothesize that the cause can be traced back to the interplay between the dynamics of interference and bootstrapping. This is supported empirically by several observations: the negative relationship between the generalization gap and interference in TD, the negative effect of bootstrapping on interference and the local coherence of targets, and the contrast between the propagation rate of information in TD(0) versus TD({$\lambda\lambda\backslash$}lambda) and regression tasks such as Monte-Carlo policy evaluation. We hope that these new findings can guide the future discovery of better bootstrapping methods.},
+  langid    = {english},
+  file      = {/Users/dillonsandhu/Zotero/storage/C2G7UIXF/Bengio et al. - 2020 - Interference and Generalization in Temporal Difference Learning.pdf}
+}
+
+
+@article{Gallici2025SIMPLIFYING,
+  title    = {{{SIMPLIFYING DEEP TEMPORAL DIFFERENCE LEARN}}-},
+  author   = {Gallici, Matteo and Fellows, Mattie and Ellis, Benjamin and Pou, Bartomeu and Masmitja, Ivan and Foerster, Jakob Nicolaus and Martin, Mario},
+  year     = 2025,
+  abstract = {Q-learning played a foundational role in the field reinforcement learning (RL). However, TD algorithms with off-policy data, such as Q-learning, or nonlinear function approximation like deep neural networks require several additional tricks to stabilise training, primarily a large replay buffer and target networks. Unfortunately, the delayed updating of frozen network parameters in the target network harms the sample efficiency and, similarly, the large replay buffer introduces memory and implementation overheads. In this paper, we investigate whether it is possible to accelerate and simplify off-policy TD training while maintaining its stability. Our key theoretical result demonstrates for the first time that regularisation techniques such as LayerNorm can yield provably convergent TD algorithms without the need for a target network or replay buffer, even with off-policy data. Empirically, we find that online, parallelised sampling enabled by vectorised environments stabilises training without the need for a large replay buffer. Motivated by these findings, we propose PQN, our simplified deep online Q-Learning algorithm. Surprisingly, this simple algorithm is competitive with more complex methods like: Rainbow in Atari, PPO-RNN in Craftax, QMix in Smax, and can be up to 50x faster than traditional DQN without sacrificing sample efficiency. In an era where PPO has become the go-to RL algorithm, PQN reestablishes off-policy Q-learning as a viable alternative. We open-source our code at: https://github.com/mttga/purejaxql.},
+  langid   = {english},
+  file     = {/Users/dillonsandhu/Zotero/storage/MMPS3XGL/Gallici et al. - 2025 - SIMPLIFYING DEEP TEMPORAL DIFFERENCE LEARN-.pdf}
+}
+
+@inproceedings{Sutton2009Fastb,
+  title     = {Fast Gradient-Descent Methods for Temporal-Difference Learning with Linear Function Approximation},
+  booktitle = {Proceedings of the 26th {{Annual International Conference}} on {{Machine Learning}}},
+  author    = {Sutton, Richard S. and Maei, Hamid Reza and Precup, Doina and Bhatnagar, Shalabh and Silver, David and Szepesv{\'a}ri, Csaba and Wiewiora, Eric},
+  year      = 2009,
+  month     = jun,
+  pages     = {993--1000},
+  publisher = {ACM},
+  address   = {Montreal Quebec Canada},
+  doi       = {10.1145/1553374.1553501},
+  urldate   = {2026-09-28},
+  abstract  = {Sutton, Szepesva\textasciiacute ri and Maei (2009) recently introduced the first temporal-difference learning algorithm compatible with both linear function approximation and off-policy training, and whose complexity scales only linearly in the size of the function approximator. Although their gradient temporal difference (GTD) algorithm converges reliably, it can be very slow compared to conventional linear TD (on on-policy problems where TD is convergent), calling into question its practical utility. In this paper we introduce two new related algorithms with better convergence rates. The first algorithm, GTD2, is derived and proved convergent just as GTD was, but uses a different objective function and converges significantly faster (but still not as fast as conventional TD). The second new algorithm, linear TD with gradient correction, or TDC, uses the same update rule as conventional TD except for an additional term which is initially zero. In our experiments on small test problems and in a Computer Go application with a million features, the learning rate of this algorithm was comparable to that of conventional TD. This algorithm appears to extend linear TD to off-policy learning with no penalty in performance while only doubling computational requirements.},
+  isbn      = {978-1-60558-516-1},
+  langid    = {english},
+  file      = {/Users/dillonsandhu/Zotero/storage/3ZKNTCP9/Sutton et al. - 2009 - Fast gradient-descent methods for temporal-difference learning with linear function approximation.pdf}
+}
+
+@inproceedings{Maei2009Convergent,
+  title     = {Convergent {{Temporal-Difference Learning}} with {{Arbitrary Smooth Function Approximation}}},
+  booktitle = {Advances in {{Neural Information Processing Systems}}},
+  author    = {Maei, Hamid and Szepesv{\'a}ri, Csaba and Bhatnagar, Shalabh and Precup, Doina and Silver, David and Sutton, Richard S},
+  year      = 2009,
+  volume    = {22},
+  publisher = {Curran Associates, Inc.},
+  urldate   = {2026-06-12},
+  file      = {/Users/dillonsandhu/Zotero/storage/Q6Y66ZKR/Maei et al. - 2009 - Convergent Temporal-Difference Learning with Arbitrary Smooth Function Approximation.pdf}
+}
+
+@misc{Patterson2024Generalized,
+  title         = {A {{Generalized Projected Bellman Error}} for {{Off}}-Policy {{Value Estimation}} in {{Reinforcement Learning}}},
+  author        = {Patterson, Andrew and White, Adam and White, Martha},
+  year          = 2024,
+  month         = jul,
+  number        = {arXiv:2104.13844},
+  eprint        = {2104.13844},
+  primaryclass  = {cs.LG},
+  publisher     = {arXiv},
+  doi           = {10.48550/arXiv.2104.13844},
+  urldate       = {2026-06-10},
+  abstract      = {Many reinforcement learning algorithms rely on value estimation, however, the most widely used algorithms -- namely temporal difference algorithms -- can diverge under both off-policy sampling and nonlinear function approximation. Many algorithms have been developed for off-policy value estimation based on the linear mean squared projected Bellman error (MSPBE) and are sound under linear function approximation. Extending these methods to the nonlinear case has been largely unsuccessful. Recently, several methods have been introduced that approximate a different objective -- the mean-squared Bellman error (MSBE) -- which naturally facilitate nonlinear approximation. In this work, we build on these insights and introduce a new generalized MSPBE that extends the linear MSPBE to the nonlinear setting. We show how this generalized objective unifies previous work and obtain new bounds for the value error of the solutions of the generalized objective. We derive an easy-to-use, but sound, algorithm to minimize the generalized objective, and show that it is more stable across runs, is less sensitive to hyperparameters, and performs favorably across four control domains with neural network function approximation.},
+  archiveprefix = {arXiv},
+  keywords      = {Computer Science - Artificial Intelligence,Computer Science - Machine Learning},
+  file          = {/Users/dillonsandhu/Zotero/storage/LCGNTK2T/Patterson et al. - 2024 - A Generalized Projected Bellman Error for Off-policy Value Estimation in Reinforcement Learning.pdf;/Users/dillonsandhu/Zotero/storage/WKEUYYPP/2104.html}
+}
+
+@misc{Ghiassian2020Gradient,
+  title         = {Gradient {{Temporal-Difference Learning}} with {{Regularized Corrections}}},
+  author        = {Ghiassian, Sina and Patterson, Andrew and Garg, Shivam and Gupta, Dhawal and White, Adam and White, Martha},
+  year          = 2020,
+  month         = sep,
+  number        = {arXiv:2007.00611},
+  eprint        = {2007.00611},
+  primaryclass  = {cs.LG},
+  doi           = {10.48550/arXiv.2007.00611},
+  urldate       = {2026-10-28},
+  abstract      = {It is still common to use Q-learning and temporal difference (TD) learning-even though they have divergence issues and sound Gradient TD alternatives exist-because divergence seems rare and they typically perform well. However, recent work with large neural network learning systems reveals that instability is more common than previously thought. Practitioners face a difficult dilemma: choose an easy to use and performant TD method, or a more complex algorithm that is more sound but harder to tune and all but unexplored with non-linear function approximation or control. In this paper, we introduce a new method called TD with Regularized Corrections (TDRC), that attempts to balance ease of use, soundness, and performance. It behaves as well as TD, when TD performs well, but is sound in cases where TD diverges. We empirically investigate TDRC across a range of problems, for both prediction and control, and for both linear and non-linear function approximation, and show, potentially for the first time, that gradient TD methods could be a better alternative to TD and Q-learning.},
+  archiveprefix = {arXiv},
+  langid        = {english},
+  keywords      = {Computer Science - Artificial Intelligence,Computer Science - Machine Learning,Statistics - Machine Learning},
+  file          = {/Users/dillonsandhu/Zotero/storage/JNLK5ILV/Ghiassian et al. - 2020 - Gradient Temporal-Difference Learning with Regularized Corrections.pdf}
+}
+
+@misc{Elelimy2025Deep,
+  title         = {Deep {{Reinforcement Learning}} with {{Gradient Eligibility Traces}}},
+  author        = {Elelimy, Esraa and Daley, Brett and Patterson, Andrew and Machado, Marlos C. and White, Adam and White, Martha},
+  year          = 2025,
+  month         = sep,
+  number        = {arXiv:2507.09087},
+  eprint        = {2507.09087},
+  primaryclass  = {cs.LG},
+  doi           = {10.48550/arXiv.2507.09087},
+  urldate       = {2026-10-28},
+  abstract      = {Achieving fast and stable off-policy learning in deep reinforcement learning (RL) is challenging. Most existing methods rely on semi-gradient temporal-difference (TD) methods for their simplicity and efficiency, but are consequently susceptible to divergence. While more principled approaches like Gradient TD (GTD) methods have strong convergence guarantees, they have rarely been used in deep RL. Recent work introduced the generalized Projected Bellman Error (\$\textbackslash overline\textbraceleft\textbackslash text\textbraceleft PBE\textbraceright\textbraceright\$), enabling GTD methods to work efficiently with nonlinear function approximation. However, this work is limited to one-step methods, which are slow at credit assignment and require a large number of samples. In this paper, we extend the generalized \$\textbackslash overline\textbraceleft\textbackslash text\textbraceleft PBE\textbraceright\textbraceright\$ objective to support multistep credit assignment based on the \${$\lambda\$$}-return and derive three gradient-based methods that optimize this new objective. We provide both a forward-view formulation compatible with experience replay and a backward-view formulation compatible with streaming algorithms. Finally, we evaluate the proposed algorithms and show that they outperform both PPO and StreamQ in MuJoCo and MinAtar environments, respectively. Code available at https://github.com/esraaelelimy/gtd\textbackslash\_algos},
+  archiveprefix = {arXiv},
+  langid        = {english},
+  keywords      = {Computer Science - Artificial Intelligence,Computer Science - Machine Learning,Statistics - Machine Learning},
+  file          = {/Users/dillonsandhu/Zotero/storage/9YRX9F5T/Elelimy et al. - 2025 - Deep Reinforcement Learning with Gradient Eligibility Traces.pdf}
+}
+
+
+@article{baird,
+  author  = {Baird, Leemon and Moore, Andrew},
+  year    = {1999},
+  month   = {10},
+  pages   = {},
+  title   = {Gradient Descent for General Reinforcement Learning},
+  volume  = {11},
+  journal = {Adv Neural Inform Process Syst}
+}
+
+@article{hafner2025dreamerv3,
+  title     = {Mastering diverse control tasks through world models},
+  author    = {Hafner, Danijar and Pasukonis, Jurgis and Ba, Jimmy and Lillicrap, Timothy},
+  journal   = {Nature},
+  pages     = {1--7},
+  year      = {2025},
+  publisher = {Nature Publishing Group}
+}
+
+@misc{mujoco_playground_2025,
+  title     = {MuJoCo Playground: An open-source framework for GPU-accelerated robot learning and sim-to-real transfer.},
+  author    = {Zakka, Kevin and Tabanpour, Baruch and Liao, Qiayuan and Haiderbhai, Mustafa and Holt, Samuel and Luo, Jing Yuan and Allshire, Arthur and Frey, Erik and Sreenath, Koushil and Kahrs, Lueder A. and Sferrazza, Carlo and Tassa, Yuval and Abbeel, Pieter},
+  year      = {2025},
+  publisher = {GitHub},
+  url       = {https://github.com/google-deepmind/mujoco_playground}
+}
+
+@article{Hasselt2018DeepRL,
+  title   = {Deep Reinforcement Learning and the Deadly Triad},
+  author  = {H. V. Hasselt and Yotam Doron and Florian Strub and Matteo Hessel and Nicolas Sonnerat and Joseph Modayil},
+  journal = {ArXiv},
+  year    = {2018},
+  volume  = {abs/1812.02648},
+  url     = {https://api.semanticscholar.org/CorpusID:54446702}
+}
+
+@inproceedings{schwarzer2023bigger,
+  title     = {Bigger, Better, Faster: Human-level Atari with human-level efficiency},
+  author    = {Schwarzer, Max and Obando-Ceron, Johan and Courville, Aaron and Bellemare, Marc G. and Agarwal, Rishabh and Castro, Pablo Samuel},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning},
+  series    = {ICML '23},
+  pages     = {30365--30380},
+  year      = {2023},
+  url       = {https://arxiv.org/abs/2305.19452}
+}
+
+@inproceedings{kingma2015adam,
+  author    = {Kingma, Diederik P. and Ba, Jimmy},
+  title     = {Adam: A Method for Stochastic Optimization},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2015},
+  url       = {https://arxiv.org/abs/1412.6980}
+}
+
+@article{LiuTemporal,
+  title  = {Temporal {{Difference Learning}} as {{Gradient Splitting}}},
+  author = {Liu, Rui and Olshevsky, Alex},
+  langid = {english},
+  file   = {/Users/dillonsandhu/Zotero/storage/KD94QDAE/Liu and Olshevsky - Temporal Difference Learning as Gradient Splitting.pdf}
+}
+
+
+@article{Wang1000,
+  title    = {1000 {{Layer Networks}} for {{Self-Supervised RL}}: {{Scaling Depth Can Enable New Goal-Reaching Capabilities}}},
+  author   = {Wang, Kevin and Javali, Ishaan and Bortkiewicz, Micha{\l}},
+  abstract = {Scaling up self-supervised learning has driven breakthroughs in language and vision, yet comparable progress has remained elusive in reinforcement learning (RL). In this paper, we study building blocks for self-supervised RL that unlock substantial improvements in scalability, with network depth serving as a critical factor. Whereas most RL papers in recent years have relied on shallow architectures (around 2 -- 5 layers), we demonstrate that increasing the depth up to 1024 layers can significantly boost performance. Our experiments are conducted in an unsupervised goal-conditioned setting, where no demonstrations or rewards are provided, so an agent must explore (from scratch) and learn how to maximize the likelihood of reaching commanded goals. Evaluated on simulated locomotion and manipulation tasks, our approach increases performance on the self-supervised contrastive RL algorithm by 2\texttimes{} -- 50\texttimes, outperforming other goal-conditioned baselines. Increasing the model depth not only increases success rates but also qualitatively changes the behaviors learned. The project webpage and code can be found here:https://wang-kevin3290.github.io/scaling-crl/.},
+  langid   = {english},
+  file     = {/Users/dillonsandhu/Zotero/storage/2TRSK8L4/Wang et al. - 1000 Layer Networks for Self-Supervised RL Scaling Depth Can Enable New Goal-Reaching Capabilities.pdf},
+  year     = {2025}
+}
+
+@inproceedings{SchulmanGAE,
+  author    = {John Schulman and
+               Philipp Moritz and
+               Sergey Levine and
+               Michael I. Jordan and
+               Pieter Abbeel},
+  editor    = {Yoshua Bengio and
+               Yann LeCun},
+  title     = {High-Dimensional Continuous Control Using Generalized Advantage Estimation},
+  booktitle = {4th International Conference on Learning Representations, {ICLR} 2016,
+               San Juan, Puerto Rico, May 2-4, 2016, Conference Track Proceedings},
+  year      = {2016},
+  url       = {https://doi.org/10.48550/arXiv.1506.02438},
+  doi       = {10.48550/ARXIV.1506.02438},
+  timestamp = {Thu, 01 Oct 2026 11:25:31 +0200},
+  biburl    = {https://dblp.org/rec/journals/corr/SchulmanMLJA15.bib},
+  bibsource = {dblp computer science bibliography, https://dblp.org}
+}

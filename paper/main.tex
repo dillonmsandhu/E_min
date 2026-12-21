@@ -1,0 +1,766 @@
+%%%%%%%% ICML 2026 EXAMPLE LATEX SUBMISSION FILE %%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+% Recommended, but optional, packages for figures and better typesetting:
+\usepackage{microtype}
+
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs} % for professional tables
+\usepackage{multirow}
+\usepackage{bm}
+% hyperref makes hyperlinks in the resulting PDF.
+% If your build breaks (sometimes temporarily if a hyperlink spans a page)
+% please comment out the following usepackage line and replace
+% \usepackage{icml2026} with \usepackage[nohyperref]{icml2026} above.
+\usepackage{hyperref}
+
+% Attempt to make hyperref and algorithmic work together better:
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Use the following line for the initial blind version submitted for review:
+\usepackage{icml2026}
+
+% For preprint, use
+% \usepackage[preprint]{icml2026}
+
+% If accepted, instead use the following line for the camera-ready submission:
+% \usepackage[accepted]{icml2026}
+
+\usepackage{amsmath}
+\allowdisplaybreaks[1]
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\newcommand{\aux}{\mathrm{aux}}
+
+% if you use cleveref..
+\usepackage[capitalize,noabbrev]{cleveref}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% THEOREMS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{defn}{Definition}
+
+% Todonotes is useful during development; simply uncomment the next line
+%    and comment out the line below the next line to turn off comments
+% \usepackage[disable,textsize=tiny]{todonotes}
+\usepackage[textsize=tiny]{todonotes}
+
+% The \icmltitle you define below is probably too long as a header.
+% Therefore, a short form for the running title is supplied here:
+\icmltitlerunning{Bellman-Smoothed Regression}
+
+\begin{document}
+
+\twocolumn[
+  \icmltitle{Value Function Estimation with Bellman-Smoothed Regression}
+
+  % It is OKAY to include author information, even for blind submissions: the
+  % style file will automatically remove it for you unless you've provided
+  % the [accepted] option to the icml2026 package.
+
+  % List of affiliations: The first argument should be a (short) identifier you
+  % will use later to specify author affiliations Academic affiliations
+  % should list Department, University, City, Region, Country Industry
+  % affiliations should list Company, City, Region, Country
+
+  % You can specify symbols, otherwise they are numbered in order. Ideally, you
+  % should not use this facility. Affiliations will be numbered in order of
+  % appearance and this is the preferred way.
+  \icmlsetsymbol{equal}{*}
+
+  \begin{icmlauthorlist}
+    \icmlauthor{Dillon Sandhu}{sch}
+    \icmlauthor{Ronald Parr}{sch}
+  \end{icmlauthorlist}
+
+  \icmlaffiliation{sch}{Department of Computer Science, Duke University, Durham, North Carolina, USA}
+
+  \icmlcorrespondingauthor{Dillon Sandhu}{dillon.sandhu@duke.edu}
+  \icmlcorrespondingauthor{Ronald Parr}{parr.cs@duke.edu}
+
+  % You may provide any keywords that you find helpful for describing your
+  % paper; these are used to populate the "keywords" metadata in the PDF but
+  % will not be shown in the document
+  \icmlkeywords{Reinforcement Learning}
+
+  \vskip 0.3in
+]
+
+% this must go after the closing bracket ] following \twocolumn[ ...
+
+% This command actually creates the footnote in the first column listing the
+% affiliations and the copyright notice. The command takes one argument, which
+% is text to display at the start of the footnote. The \icmlEqualContribution
+% command is standard text for equal contribution. Remove it (just {}) if you
+% do not need this facility.
+
+% Use ONE of the following lines. DO NOT remove the command.
+% If you have no special notice, KEEP empty braces:
+\printAffiliationsAndNotice{}  % no special notice (required even if empty)
+% Or, if applicable, use the standard equal contribution text:
+% \printAffiliationsAndNotice{\icmlEqualContribution}
+
+\begin{abstract}
+  Value function estimation is a core problem in Reinforcement Learning.
+  Temporal differences methods (TD Learning) are popular because they reduce variance, and because they induce local Bellman-consistency of the learned value function, which may help policy learning.
+  However, TD learning can fail to converge when using a non-linear estimator for the value.
+  We study a new value learning algorithm based on the minimization of a convex Bellman-smoothed value loss.
+  Our main contribution is using this loss for value function learning in deep RL.
+  We first show how to estimate the new objective from trajectory data.
+  We run experiments that show that, in expectation, the learned value function often leads to stronger policy improvement than classical TD learning.
+  We use our objective for sample-based deep RL tasks, including continuous control, showing that our value function loss improves PPO.
+\end{abstract}
+
+\section{Introduction}
+Reinforcement Learning algorithms almost always use some estimate of the state-value, or expected reward-to-go, to guide policy optimization. This makes finding a subroutine that can reliably obtain a quality value function estimate a fundamental problem in RL.
+
+Modern deep RL algorithms usually apply Temporal Difference Learning (TD; \citet{sutton_td}), training value networks comprised of hundreds of thousands to tens of millions learned weights. Hanging over these successful applications of TD learning is the theoretical knowledge that TD learning can diverge, e.g. adjusting the value estimate to infinity when rewards are zero \cite{Tsitsiklis1997Analysis}. Divergence is possible even when data are collected on-policy. Its cause is the combination of bootstrapping and function approximation. Unlike supervised learning, which performs gradient based optimization of a fixed loss, TD learning's ``loss'' changes with each gradient step, as the update changes its own bootstrapped target.
+
+The remarkable success of deep TD learning could be taken as evidence that divergence is not a threat in the wild. Certainly, \citet{Hasselt2018DeepRL} found
+that the tricks used in deep RL can prevent extreme growth of the value function. However, they also found that larger networks are more difficult to stabilize when using bootstrapping. Recently, \citet{Wang1000} found that networks trained with contrastive self-supervised learning could scale up for robotics tasks, but scaling TD networks failed to improve performance. Successful applications of TD to large networks often use simultaneous optimization of model-based objectives to facilitate representation learning \cite{schwarzer2023bigger}.
+
+In this work, we show that the same forces that can cause divergence also dramatically slow TD learning. We decompose the expected change in the value error due to TD learning into two parts: a stable, contractive force that always improves the value estimate, and a rotational, possibly non-contractive force. Measuring these two forces in real MDPs demonstrates that when \textit{gradient aliasing} of consecutive states is high, the non-contractive term can outweigh the contractive one. Gradient aliasing becomes more likely when the state space grows relative to the network, or when the state representation is smooth (e.g. $(x,y)$ coordinates).
+
+We propose a way to estimate the gradient of the stable, contractive term, allowing for a new gradient-descent based value learning algorithm. We call the new value learning algorithm Bellman-Smoothed Regression, since the objective can be understood as a Monte Carlo value estimate with error-smoothing across neighboring states.
+
+We find that this error smoothing is helpful for policy optimization. Specifically, we replace the critic learning subroutine in PPO \cite{schulman2017proximal}, TD($\lambda$), with Bellman-Smoothed Regression, and test on 39 diverse environments from Brax, MuJoCo Playground, MinAtar, and Gymnax. Across the 27 core deep RL benchmarks (Brax, MuJoCo Playground, and MinAtar), our geometric-sampling estimator $E(\lambda)$ improves interquartile mean (IQM) normalized return by $+2.8\%$ over tuned TD($\lambda$) (winning on 16 of 27 environments), while outperforming Monte Carlo ($\lambda=1$) by $3.7\%$ IQM and TD($0$) by $10.4\%$ IQM. These gains are most pronounced when bootstrapping is essential: on MuJoCo Playground locomotion tasks where $\lambda=0.6$ is the best setting for TD, $E(0.6)$ improves over Monte Carlo by $11\%$. We also compare to a strong gradient TD baseline due to \citet{Elelimy2025Deep}, and find that $E$ matches or exceeds its performance at every $\lambda$ (and both outperform standard TD($\lambda$)).
+
+We find that $E(\lambda)$ it is much less sensitive to the $\lambda$ hyperparamter. At every tested value of $\lambda \in \{0, 0.4, 0.8, 0.95\}$, $E(\lambda)$ outperforms both TD methods in terms of win rate and IQM performance, with gains increasing with $\lambda$ from $19.2\%$ at $\lambda = 0.4$ to $3.3\%$ at $\lambda = 0.95$. Our algorithm also outperforms Monte Carlo ($\lambda=1$).
+
+We interpret our findings as follows: bootstrapping benefits policy optimization by promoting local value consistency and lowering target variance. However, bootstrapping with TD can slow learning in large problems due to a non-contractive, rotational force caused by gradient aliasing of consecutive states. Bellman-Smoothed Regression follows the gradient of the contractive term only. Like Monte Carlo, our method optimizes a well-defined objective that reaches zero if and only if the value estimate is exact. Like TD learning, it lowers variance and enforces local Bellman consistency of the value function. Our results demonstrate that $E(\lambda)$ is a practical drop-in critic algorithm for online policy optimization methods like PPO, and it is especially helpful on problems with smooth state representations, like robotic control, due to higher risk of gradient aliasing on such representations.
+
+\section{Preliminaries}
+Our deep RL experiments are in the control setting, but our theoretical analysis focuses on on-policy policy evaluation. Consider a finite Markov Decision Process (MDP) $(\mathcal{S}, \mathcal{A}, P_{\text{env}}, \mathcal{R}, \gamma)$ with $N$ states, actions $a \in \mathcal{A}$, transition distribution $P_{\text{env}}(s' \mid s, a)$, reward distribution $\mathcal{R}(s, s')$ with mean $R(s, s')$, and discount factor $\gamma \in [0, 1)$. A fixed policy $\pi(a \mid s)$ induces a Markov Reward Process (MRP) with transition probabilities $P(s' \mid s) = \mathbb{E}_{a \sim \pi(\cdot \mid s)}P_{\text{env}}(s' \mid s, a)$. Following $\pi$ from an initial state $s_0 = s$ generates a trajectory $\tau = (s_0, r_0, s_1, r_1, \dots)$. The $\textit{return}$ along the trajectory from $s_t$ is given by $G(s_t, \tau) \doteq \sum_{k=0}^{\infty} \gamma^{k} r_{t+k}$. The value function is the expected return conditioned on state i.e., $V(s) = \mathbb{E}_\tau [G(s, \tau)]$.
+
+We use the matrix-vector formulation of the Markov Reward Process. The value function $\bm{V} \in \mathbb{R}^N$ is the only vector satisfying the Bellman equation $\bm{V} = \bm{r} + \gamma P \bm{V}$, where $P \in \mathbb{R}^{N \times N}$ has entries $P_{s,s'} = P(s' \mid s)$, and $\bm{r}_s = \sum_{s'} P(s' \mid s) R(s, s')$ gives the expected reward for each state. We use bold typeface for length $N$ column vectors, and write $x(s)$ or $x_s$ interchangably for the $s$-th entry.
+
+The goal is to train a differentiable estimator $v_\theta(s) \approx V(s)$, with parameters $\theta \in \mathbb{R}^k$. The \textit{state representation} is the input to $v_\theta$ (e.g. pixels, joint states, or embedded tokens). We assume there is a $1:1$ mapping between the state representation and the underlying state index, and use $s$ to denote both depending on context. Stacking the predictions at each state gives $\bm{v}_\theta \in \mathbb{R}^N$. The value error is:
+\begin{equation*}
+  \bm{e}_\theta \doteq \bm{V}-\bm{v}_\theta \quad \in \mathbb{R}^N.
+\end{equation*}
+
+We assume that the MRP has a stationary distribution $\bm{\mu} \in \mathbb{R}^N$, which can be thought of as the long-run visitation frequency of states. It is stationary under applications of $P$: $\mu(s') = \sum_{s\in\mathcal{S}} \mu(s) P(s' \mid s)$. We let $\mathbb{E}_s[\cdot]$ and $\mathbb{E}_{s,s'}[\cdot]$ indicate expectations w.r.t. $s\sim \mu$, and  $s, s' \sim \mu(s) P(s' \mid s)$ respectively. The diagonal matrix $D \doteq \text{diag}[\bm{\mu}]$ can be used to define a weighted inner product, $\langle \bm{x}, \bm{y} \rangle_D \doteq \sum_{s} \mu_s x_s y_s$ and associated norm. The Mean Squared Value Error (MSE) is given by:
+\begin{equation}
+  \mathcal{L}_{MC} \doteq \|\bm{e}_\theta \|_D^2 = \sum_s \mu(s) \bm{e}_\theta(s)^2. \label{eq:mc_loss}
+\end{equation}
+Monte Carlo value learning minimizes Equation \eqref{eq:mc_loss} by training $v_\theta(s_t) \approx G(s, \tau)$. However, the return $G(s,\tau)$ often has exceedingly high variance, which can make Monte Carlo impractical for certain tasks, e.g. those where a single decision can dramatically affect the reward (e.g. navigating around a cliff). Bootstrapping methods like Temporal Difference Learning (TD; \citep{sutton_td}) use a learning signal that has substantially lower variance, whose expectation is called the Bellman Error:
+\begin{equation}
+  \bm{\delta}_\theta = \bm{r} + \gamma P \bm{v}_\theta - \bm{v_\theta} \label{eq:bellman_error}.
+\end{equation}
+TD learning is an iterative algorithm that is based on relationship between the Bellman Error and the gradient of the value estimator. In expectation, TD learning performs gradient descent on $\mathcal{L}_{TD} \doteq \frac{1}{2} \|\bm{r} + \gamma P[\text{sg}(\bm{v}_\theta)] - \bm{v}_\theta \|_D^2$, where $\text{sg}$ is the stop gradient operator. Due to the bootstrapped target, $\mathcal{L}_{TD}$ is not a fixed objective, and TD learning does not enjoy the same guarantees as supervised learning, although it is widely used. Building on \citet{Ollivier2018Approximate} and \citet{Brandfonbrener2020Geometric} we provide an analysis of TD learning with non-linear function approximation in Section \ref{sec:td}.
+
+TD is generalized by an algorithm called TD($\lambda$), which uses $\lambda$ to reduce reliance on bootstrapping. For $\lambda =0$, it is single-step TD learning as just described, and for $\lambda \rightarrow 1$, it becomes Monte Carlo. We start with TD($0$) and refer to it just as ``TD.'' We will turn to general $\lambda$ later.
+
+Bellman Error Minimization (BEM) is a classic algorithm that performs gradient descent of the mean squared Bellman Error, $\mathcal{L}_{\mathrm{BE}} = \frac{1}{2}\langle \bm{\delta}_\theta,\bm{\delta}_\theta \rangle_D$. It is a valid loss, but its gradient cannot be naively estimated from a sampled trajectory since it contains the product of two expectations. In particular, at a state $s$, independent samples of $s'$ must be drawn to estimate $\mathbb{E}_{s', r \mid s} [\delta_\theta(s,r,s')]$ and $\mathbb{E}_{s'\mid s}[\nabla v(s')]$, a limitation known as the double-sampling problem \citep{baird}. Related Gradient TD Methods \citep{Sutton2009Fastb}, which minimize $\langle \Pi_\theta \bm{\delta}_\theta, \Pi_\theta \bm{\delta}_\theta \rangle_D$, for some estimation operator $\Pi_\theta$, must also resolve the double sampling issue.
+
+We consider a different value learning objective, originally related to TD learning by \citet{Ollivier2018Approximate}. It is the \textbf{Bellman-Smoothed Value Error}, defined as the $D$-weighted inner product between the value error and Bellman Error:
+\begin{equation}
+  E \doteq \frac{1}{2} \langle \mathbf{e}_\theta, \bm{\delta}_\theta \rangle_D \label{eq:E_def}
+\end{equation}
+
+\subsection{The Bellman Smoothed Value Error}
+We begin with a few properties of $E$, starting with the fact that $E$ is a value error \cite{Ollivier2018Approximate}. To do so, we introduce the $\textit{key matrix}$ \citep{Sutton2016Emphatic}, $A \doteq D(I - \gamma P)$, as well as its unique decomposition into symmetric and skew-symmetric components, $S$ and $K$.
+\begin{align}
+  A &= \underbrace{S}_{\frac{1}{2} (A + A^\intercal)} + \underbrace{K}_{\frac{1}{2}(A - A^\intercal)} \label{def:A_SK}
+\end{align}
+The skew-symmetry property says that $K^\intercal = -K$. It can be shown that energies of the form $\bm{f}^\intercal K \bm{f} = 0$ for any $\bm{f} \in \mathbb{R}^N$.
+
+It has been shown that $A$ is positive definite \cite{Tsitsiklis1997Analysis}, for full rank $D$. If $D$ is not full rank, it means some states are unvisited, and can be removed from the system. We derive the positive definiteness of $A$ from the contraction property of the Bellman Operator on the $D$-weighted Norm in the Appendix. These facts together allow us to see that $E$ is a valid value error, as the following proposition states.
+
+\begin{proposition} \label{prop:E_is_norm}
+  $E$ is proportional to a weighted squared norm on $\bm{e}_\theta$. Specifically, $E = \frac{1}{2} \|\bm{e}_\theta \|^2_S.$
+  \begin{proof}
+    First note that the Bellman Equation implies $\bm{\delta} = (I-\gamma P) \bm{e}$.
+    \begin{align*}
+      \bm{\delta}_\theta &= \bm{r} + \gamma P \bm{v}_\theta - \bm{v}_\theta \\
+      &=\bm{r} - (I-\gamma P) \bm{v}_\theta \\
+      &=(I-\gamma P)\bm{V} - (I-\gamma P) \bm{v}_\theta \\
+      &= (I-\gamma P) \bm{e}_\theta
+    \end{align*}
+    Plugging this into the definition of $E$:
+    \begin{equation}
+      E = \frac{1}{2} \bm{e}^\intercal D \bm{\delta} = \frac{1}{2} \bm{e}^\intercal A \bm{e}.
+    \end{equation}
+    Since $S$ is the symmetric part of $A$, we have that $\bm{e}^\intercal A \bm{e} = \bm{e}^\intercal S \bm{e}$. It also inherits the positive definite property from $A$, meaning that $\bm{e}^\intercal S \bm{e}$ has the same sign as $\bm{e}^\intercal \bm{e}$, and $\| \bm{f} \|_S^2 = \bm{f}^\intercal S \bm{f}$ is a valid (squared) norm.
+  \end{proof}
+\end{proposition}
+The next result is the reason we call $E$ the \textit{Bellman Smoothed Value Error}. For a function $f$ defined on states, the Dirichlet norm is a measure of how smooth $f$ is across neighboring states. It is defined as
+\begin{equation}
+  \|f \|_{\mathrm{Dir}}^2 \doteq \frac{1}{2} \sum_{s, s'}\mu(s)P(s' \mid s)(f(s) - f(s'))^2
+\end{equation}
+The following result, due to \citet{Ollivier2018Approximate}, says that $E$ is a convex combination of the MSE and the Dirichlet norm.
+
+\begin{proposition}[Dirichlet Decomposition of $E$] \label{prop:E_dirichlet}
+  Under the stationary distribution,
+  \begin{equation}
+    E = \frac{1}{2}\Big((1 - \gamma)\|\bm{e}_\theta\|_D^2 + \gamma\,\|\bm{e}_\theta \|_{\mathrm{Dir}}^2 \Big). \label{eq:E_dirichlet}
+  \end{equation}
+\end{proposition}
+\noindent The proof is in Appendix~\ref{app:proofs}.
+
+\citet{Ollivier2018Approximate} used this result to show that $E$ is more tightly related to the policy gradient than $\mathcal{L}_{MC}$. Intuitively, this is because $E$ can be reduced by smoothing $v_\theta$, making $e_s$ and $e_{s'}$ similar for neighboring states. This is why we call $E$ the Bellman-Smoothed Value Error.
+
+Finally, we derive $\nabla_\theta E$. Let the value Jacobian, $J$ be the following $N \times k$ matrix:
+\begin{equation*}
+  J
+  \doteq
+  \begin{bmatrix}
+    \rule[0.5ex]{1.2em}{0.4pt} & \nabla v(s_1)^\top & \rule[0.5ex]{1.2em}{0.4pt} \\
+    \rule[0.5ex]{1.2em}{0.4pt} & \nabla v(s_2)^\top & \rule[0.5ex]{1.2em}{0.4pt} \\
+    & \vdots                           &                            \\
+    \rule[0.5ex]{1.2em}{0.4pt} & \nabla v(s_N)^\top & \rule[0.5ex]{1.2em}{0.4pt}
+  \end{bmatrix}
+\end{equation*}
+Then we have
+\begin{align}
+  \nabla_\theta E = -J^\intercal S \bm{e}_\theta \qquad (\in \mathbb{R}^k), \label{eq:nabla_E}
+\end{align}
+and gradient descent updates $\theta \gets \theta + \alpha J^\intercal S \bm{e}_\theta$.
+
+% Thus, $E$ is non-negative, only reaching $E=0$ when $\bm{v}_\theta = \bm{V}$.
+
+We explain how to optimize Equation \eqref{eq:E_dirichlet} from samples in Section \ref{sec:double_sampling_comparison}. Before that, we provide our first contribution: characterizing on-policy TD learning.
+
+% Like modern gradient TD methods, we will use an auxiliary network to remove the double sampling bias at the cost incurring additional function approximation bias.
+
+% This can be seen easily after realizing that $A \bm{e} = D \bm{\delta}$\footnote{A quick proof: $A \bm{e} = D(I-\gamma P)(\bm{V}-\bm{v}) = D(\bm{r}-(I-\gamma P)\bm{v} =  D(\bm{r}+\gamma P\bm{v} -\bm{v})$}. Plugging this in gives
+% \begin{equation}
+% E(\mathbf{v}_\theta) \doteq \langle \mathbf{e}, \bm{\delta} \rangle_D = \bm{e}^\intercal D \bm{\delta} = \bm{e}^\intercal A \bm{e} = \|\bm{e}\|_S^2.
+% \end{equation}The last equality follows since $A$ is positive definite, and since $\bm{x}^\intercal A \bm{x} = \bm{x}^\intercal S \bm{x} =\|\bm{x} \|_S$ for any vector $\bm{x}$. This means that $E\geq 0$, and reaches its minimum when $\bm{e}=0$.
+
+% Writing the expected Bellman error as $\bm{\delta}_s = \mathbb{E}_{s',r \mid s}[r + \gamma \bm{v}_{s'} - \bm{v}_s] = \mathbb{E}_{s',r \mid s}[\delta(s,s',r)]$, the gradient of $\mathcal{L}_{\mathrm{BE}}$ is
+
+% \begin{align*}
+%   \nabla \mathcal{L}_{BE}&=(\gamma P J)^\intercal D \bm{\delta} - J^\intercal D \bm{\delta} \\&= \mathbb{E}_{s\sim \mu}\!\left[\gamma\,\mathbb{E}_{s' \mid s}[\nabla_\theta v_{s'}]\,\mathbb{E}_{s',r \mid s}[\delta(s,s',r)] - \bm{\delta}_s \nabla_\theta v_s\right].
+% \end{align*}
+
+% When $v_\theta(s)$ is a linear estimator\footnote{A linear value estimator is of the form $v_\theta(s) = \bm{\theta}^\intercal \bm\phi(s)$ for fixed $\phi: \mathbb{S}\rightarrow \mathbb{R}^k$.}, TD is known to converge to a unique TD fixed point. Moreover, the error of that point is related by Pythagoras' theorem to the MSE of the best estimator in the function class \cite{Tsitsiklis1997Analysis}. However, for non-linear value estimation, TD can diverge \cite{Tsitsiklis1997Analysis}. Unlike supervised learning, TD learning is not gradient descent of a valid objective \cite{Barnard1993Temporaldifference}, and it requires stricter conditions to converge.
+
+% Using a single realization of $(s, s', r)$ in the first term yields $\mathbb{E}[\nabla_\theta v_{s'}\,\delta(s,s',r)]$ rather than the product of expectations $\mathbb{E}[\nabla_\theta v_{s'}]\,\mathbb{E}[\delta(s,s',r)]$, introducing bias. Gradient TD methods \citep{Ghiassian2020Gradient, Patterson2024Generalized} bypass double sampling for the MSPBE by introducing an auxiliary estimator $\delta_{\mathrm{aux}}(s) \approx \mathbb{E}_{s',r \mid s}[\delta(s,s',r)]$ that is independent of the sampled $s'$.
+
+\section{Analysis of TD} \label{sec:td}
+We now derive necessary and sufficient conditions for continuous-time TD to decrease a measure of value error (namely $E$). The update rule for TD is:
+\begin{align}
+  &\theta \gets \theta + \alpha \Delta \theta(s,r,s') \nonumber \\
+  &\Delta \theta(s,r,s') = \delta_\theta(s,r,s') \nabla v_{\theta}(s), \label{eq:td_update_samples}
+\end{align}
+where $\delta_\theta(s,r,s') \doteq r + \gamma v_{\theta}(s') - v_{\theta}(s)$ is a sample of the Bellman Error. Like prior work (e.g., \citet{Tsitsiklis1997Analysis}), we analyze the expected value of the update when states are sampled from $\mu$. Dropping $\theta$ subscripts:
+\begin{align}
+  \mathbb{E}_{s, r, s'} [\Delta \theta(s, r, s')] = \mathbb{E}[\nabla v(s) \delta(s, r, s')] =  J^\intercal D \bm{\delta}. \label{eq:expected_td_udpdate}
+\end{align}
+% A \textit{TD Fixed Point} is a value of $\theta$ equation \eqrefe{eq:expected_td_udpdate} is zero, and no update occurs in expectation. Thus, a fixed point is reached whenever the gradient is orthogonal to the Bellman Error in the following sense: $\bm{0} = J^\intercal D \bm{\delta} =\mathbb{E}_{s \sim \mu} (\delta(s) \nabla v(s))$.
+Applying $\bm{\delta} = (I-\gamma P) \bm{e}$:
+\begin{align}
+  \mathbb{E}_{s, s' r}  [\Delta \theta(s,r,s')] =  J^\intercal A \bm{e}. \label{eq:expected_td_udpdate_value_error_form}
+\end{align}
+Like (e.g., \citet{Brandfonbrener2020Geometric}, \citet{tang2023towards}), we analyze a continuous time version of \eqref{eq:expected_td_udpdate_value_error_form}, taking $\alpha \rightarrow 0$. Using dot notation for the instantatneous rate of change with each update, ($\dot{\theta} \doteq \frac{d \theta}{dt} \in \mathbb{R}^k$):
+\begin{equation}
+  \dot{\theta} = J^\intercal A \bm{e},
+  \label{eq:td_update_expected_A_continuous}
+\end{equation}
+Applying the chain rule entrywise gives $\bm{\dot{e}} = -J \dot{\theta}$. Combined with Equation \eqref{eq:td_update_expected_A_continuous}, this gives an equation of motion for the value error:
+% Thus we would like to study $.\footnote{This is due to the chain rule, which gives $\dot{e}_s = \langle \nabla e_s, \dot{\theta} \rangle = - \langle \nabla v_s, \dot{\theta} \rangle$. The vector with $N$ such entries is $-J \dot{\theta}$.}
+% \bbox{
+\begin{equation}
+  \dot{\bm{e}} = -J J^\intercal A \bm{e}.
+  \label{eq:e_ode_td}
+\end{equation}
+Equation \eqref{eq:e_ode_td} describes how TD with an infinitesimal step size changes the value error. If $\| \bm{e} \|$ is decreasing for some norm, then there exists a small step of TD that improves the value function. Conversely, if it is increasing, then a small step of TD will make $v_\theta$ worse. The square matrix $J J^\intercal$ is reminiscent of a Gram matrix. It has entry $s, \tilde{s}$ $\langle \nabla v(s), \nabla v(\tilde{s}) \rangle$, and is symmetric positive semidefinite. This matrix is sometimes called the empirical Neural Tangent Kernel (NTK; [TODO: CITE]). If $A$ were symmetric, Equation \eqref{eq:e_ode_td} would describe the expected change in error due to gradient descent on $\|\bm{e}\|_A$. Since the NTK captures how the gradient at one observation affects the gradient elsewhere, analysis of the NTK would provide insights into generalization and the evolution of the system. However, for TD learning, the asymmetry of $A$ means the relationship between state gradients differs depending on their relationship in the MRP. The next theorem gives necessary and sufficient conditions for these dynamics to shrink $E$.
+% The expected TD update and loss are given by the following two equations.
+% \begin{align}
+%   \bm{\theta} &\xleftarrow{TD} \bm{\theta} + \alpha  J^\intercal D \bm{\delta} \label{eq:td_update_expected} \\
+%   \mathcal{L}_{TD} &\doteq  \|\bm{r} + \gamma P\overline{ \bm{v} } - \bm{v}\|_D^2
+% \end{align}
+% Where $\overline{f_\theta}$ indicates the stop gradient operator is applied to $\theta$.
+
+% where $\bm{\delta}_\theta = \bm{r} + \gamma P \bm{v}_\theta - v_\theta$ is the \textit{Bellman Error}. It is the expectation of the TD error, and is zero if and only if $\bm{V} = \bm{v}_\theta$, and
+
+% The Bellman error is zero if and only if $\bm{V} = \bm{v}_\theta$.
+
+% \begin{align}
+%   D &\doteq \text{diag}(\bm{\mu}) \label{def:D} \\
+%   \label{def:A}
+% \end{align}
+% Since the Bellman Operator is a contraction in the $D$-weighted norm, $A$ is positive semidefinite \cite{Tsitsiklis1997Analysis}.
+% The objective is to train a differentiable value estimate $v_\theta$, with parameters $\theta \in \mathbb{R}^k$.
+
+% The fundamental goal of policy evaluation is to improve the policy. The instrumental goal is to minimize the following error, called the MSE.
+
+% Using the identity $A\bm{e}_\theta = D \bm{\delta}_\theta$, Equation~\eqref{eq:td_update_expected} can be rewritten in terms of the true value error:
+% \begin{equation}
+%   \bm{\theta} \xleftarrow{\mathrm{TD}} \bm{\theta} + \alpha  J^\intercal A \bm{e}_\theta,
+%   \label{eq:td_update_expected_A}
+% \end{equation}
+
+\begin{theorem}[$E$-Contraction of Continuous-Time TD] \label{thm:td_contraction}
+  Under Equation \eqref{eq:td_update_expected_A_continuous}, $E$ evolves as
+  \begin{equation}
+    \dot{E} = \underbrace{-\|J^\intercal S \bm{e}_\theta\|_2^2}_{\text{Contraction } (-\|\nabla_\theta E\|_2^2)} - \underbrace{\langle J^\intercal S\bm{e}_\theta,\, J^\intercal K\bm{e}_\theta\rangle}_{\text{Skew cross-term}}. \label{eq:e_diff_eq_terms}
+  \end{equation}
+  In particular, $E$ is decreasing if and only if
+  \begin{equation}
+    \|J^\intercal S \bm{e}_\theta\|_2^2 > -\langle J^\intercal S\bm{e}_\theta,\, J^\intercal K\bm{e}_\theta\rangle, \label{eq:td_contraction_cond}
+  \end{equation}
+  Under the stationary distribution, the terms in Equation \eqref{eq:e_diff_eq_terms} can be written as follows:
+  \begin{align}
+    J^\intercal S \bm{e} &= (1 - \gamma)\mathbb{E}_s\big[\nabla v(s)\,e(s)\big] \nonumber \\
+    &\quad + \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\big(\underbrace{\nabla v(s) - \nabla v(s')}_{\text{gradient difference}}\big)\big(e(s) - e(s')\big)\Big], \label{eq:J_S_e} \\
+    J^\intercal K \bm{e} &= \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\big(\underbrace{\nabla v(s) + \nabla v(s')}_{\text{gradient sum}}\big)\big(e(s) - e(s')\big)\Big]. \label{eq:J_K_e}
+  \end{align}
+\end{theorem}
+\begin{proof}[Proof of \eqref{eq:e_diff_eq_terms}]
+  Using \eqref{eq:e_ode_td} and the symmetry of $S$, we have
+  \begin{align*}
+    \frac{d}{dt} E(\theta) &= \frac{1}{2}\frac{d}{dt}(\bm{e}^\intercal S \bm{e}) = \bm{e}^\intercal S \dot{\bm{e}} = -\bm{e}^\intercal S^\intercal J J^\intercal (S + K)\bm{e} \\
+    &= -\|J^\intercal S \bm{e}\|_2^2 - \langle J^\intercal S \bm{e},\, J^\intercal K \bm{e} \rangle. \qedhere
+  \end{align*}
+\end{proof}
+Equations \eqref{eq:J_S_e} and \eqref{eq:J_K_e} expand the matrix form of the contractive and skew-cross term into the transition-level expectations, and are derived in Appendix~\ref{app:proofs}.
+\begin{corollary}[\citet{Ollivier2018Approximate} Theorem 1]
+  Continuous-time expected TD(0) decreases $E$ in reversible MRPs ($DP = P^\intercal D$).
+  \begin{proof}
+    If the MRP is reversible, then $A = A^\intercal$ (since $A = D-\gamma DP \implies A^\intercal = D - \gamma P^\intercal D$), implying all entries of $K$ are zero, which in turn implies condition \eqref{eq:td_contraction_cond}. \qedhere
+  \end{proof}
+\end{corollary}
+Theorem \ref{thm:td_contraction} decomposes the error dynamics into two forces: a guaranteed contractive force that always decreases the value error, and another which may increase or decrease it, depending on $P$ and $J$. To better understand of when TD learning is unstable, we write the terms from in Condition \eqref{eq:td_contraction_cond} in Equations \eqref{eq:J_S_e} and \eqref{eq:J_K_e}. This reveals that TD learning can increase the value error if successive states have similar value gradients. Specifically, if $\nabla_\theta v_\theta(s) \approx \nabla_\theta v_\theta(s')$, the contractive force becomes to zero with $\gamma \rightarrow 1$. As long as the gradient itself isn't tiny, the skew cross-term dominates the dynamics.
+
+In short, both irreversibility and gradient aliasing must be present for TD learning to fail to decrease value error.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/chain_p100_curves.pdf}
+  \caption{\textbf{Expected TD vs.\ $E$-Minimization on a 32-State Deterministic Chain (DAG, $p_{\mathrm{fwd}} = 1.00$, $\gamma = 0.99$).} Learning curve for four representation/architecture pairs trained on a deterministic 32-state chain MRP. Adam's learning rate is tuned for TD(0) and used for both. Even on an acyclic DAG, TD(0) oscillates or stalls when consecutive-state gradient similarity $\rho_0$ is high.}
+  \label{fig:chain_p100}
+\end{figure*}
+
+\textbf{Demonstration of Theorem \ref{thm:td_contraction}}
+We demonstrate the implications of this theorem with a small example: a deterministic chain with 32-states chain with reward $+1$ at the end. Since $N$ is small, we can exactly compute $E$ and the expected TD loss to train neural networks via the Adam optimizer \cite{kingma2015adam}. The MRP is not reversible, so Theorem \eqref{thm:td_contraction} suggests the network architecture and state representation could matter, depending on the terms in condition \eqref{eq:td_contraction_cond}. We represent the states as one-hot vectors, and train with three architectures: an MLP, a CNN, and a CNN with mean pooling. We also smooth the state representation, using the normalized position $x$, which is more realistic for large problems. Results are shown in Figure~\ref{fig:chain_p100}. The effect of the skew cross term is dramatic: oscillation or stagnation for TD. $E$-minimization, which is identical except for that term, converges to a significantly better estimator.
+
+To see how the network architecture can influence successor state aliasing, we measure aliasing with the average cosine similarity of the gradient at respective states: $\rho = \mathbb{E}(\langle \nabla v_\theta (s), \nabla v_\theta (s') \rangle / (\| \nabla v_\theta (s) \|_2 \| \nabla v_\theta (s') \|_2))$. When this is closer to one, TD is more likley to fail. To isolate the effect of reversibility, Appendix~\ref{app:chain} (Figure~\ref{fig:chain_all_pfwd}) varies $p_{\mathrm{fwd}} \in \{1.00, 0.75, 0.50\}$, and confirms that in the nearly-reversible case where $p_{\mathrm{fwd}} = 0.5$, TD and $E$-minimization behave nearly identically.
+
+Despite the simplicity of the experiments, the results imply some important points. First, even in a finite DAG, where tabular intuition might suggest that TD learning will ``propagate'' terminal reward information back, correlated gradients can cause temporary or permanent failure of TD. Second, compared to TD, supervised learning is significantly more robust to changes in architecture and representation. Simple deep learning design choices that can be changed without harming supervised learning can dramatically affect the learning dynamics of $TD$ - even for a fixed policy with no sampling. Finally, the observed misbehavior of non-linaer TD isn't \emph{divergence} per-say. Focusing purely on divergence as a theoretical issue misses the practical risk of slow or temporarily non-contractive value learning.
+
+\section{Method}\label{sec:method}
+In order to make $E$ minimization a practical algorithm, we must be able to estimate its gradient from samples. However, naive estimation of the gradient of $E$ is biased due to \citet{baird}'s double sampling problem. In this section, we give our solution to the double sampling problem, and provide a low variance on-policy estimator of $\nabla E$.
+
+\subsection{Resolving the Double Sampling Problem} \label{sec:double_sample}
+The double sampling problem is due the blue term below, which is the product of expectations:
+% The value error can be estimated using on-policy trajectories as: $\hat{e}_\theta(s, \tau) = G(s, \tau) - v_\theta(s)$. Since $\tau$ contains $s'$, the gradient at the next state is correlated with the total return.
+\begin{align}
+  2\times \nabla E &= \langle \bm{e}, \nabla \bm{\delta} \rangle_D + \langle \nabla \bm{e}, \bm{\delta} \rangle_D \nonumber \\
+  &= \mathbb{E}_{s}\!\Big[e_s\big(\gamma\,\mathbb{E}_{s'\mid s}[\nabla v_{s'}] - \nabla v_s\big) - \delta_s \nabla v_s\Big] \nonumber \\
+  &= \mathbb{E}_{s}\!\Big[\gamma\,{\color{blue!70!black}\mathbb{E}_{\tau \mid s} [\hat{e}_s] \times \mathbb{E}_{s'\mid s}[\nabla v_{s'}]} - (\delta_s + e_s)\nabla v_s\Big], \label{eq:nabla_E_double_sampling}
+\end{align}
+The \textit{naive estimator} for $\nabla E$ plugs in $\hat{e}_s \doteq G(s, \tau) - v_s$ and $\hat{\delta}_s \doteq r + \gamma v_{s'} - v_s$ from a single on-policy trajectory $\tau = (s, r, s', \dots)$, yielding \[\hat{g}_{\mathrm{naive}}(\tau) \doteq \frac{1}{2}\big[\gamma\,{\color{red!70!black}\hat{e}_s\,\nabla v_{s'}} - (\hat{\delta}_s + \hat{e}_s)\nabla v_s\big].\]
+The blue term in Equation \eqref{eq:nabla_E_double_sampling} is a product of conditional expectations. Averaging the red term gives an expectation of a product. Since $\mathbb{E}(XY) = \mathbb{E}(X)\mathbb{E}(Y) + \mathrm{Cov}(X,Y)$, the bias in the naive estimator is proportional to this covariance:
+\begin{equation}
+  \mathbb{E}_{s, \tau}\!\big[\hat{g}_{\mathrm{naive}}(\tau)\big]
+  = \nabla_\theta E + \underbrace{\frac{\gamma}{2}\,\mathbb{E}_{s}\!\Big[\mathrm{Cov}_{r,s'\mid s}\!\big(r + \gamma V_{s'},\, \nabla v_{s'}\big)\Big]}_{\text{Bias}}. \label{eq:naive_E_bias}
+\end{equation}
+Given this, naive single-sample estimation will fail to converge to the true value function in general. We use an auxiliary network to aid in estimation of $\nabla E$ from samples. Recall that the Dirichlet form (Equation~\eqref{eq:E_dirichlet}) writes $E$ as a convex combination of $\|\bm{e}\|_D^2$ and $\|\bm{e}\|_{\mathrm{Dir}}^2$. The first term can be sampled with Monte Carlo, so we focus on the second:
+\begin{align}
+  \nabla_\theta \|\bm{e}\|_{\mathrm{Dir}}^2
+  &= \frac{1}{2}\mathbb{E}_{s,s'}\!\big[\nabla_\theta (e_s - e_{s'})^2\big] \nonumber \\
+  &= \mathbb{E}_{s,s'}\!\Big[\underbrace{(e_s - e_{s'})\nabla v_{s'}}_{\text{Backward Term}} - \underbrace{(e_s - e_{s'})\nabla v_s}_{\text{Forward Term}}\Big]. \label{eq:dir_grad_split}
+\end{align}
+This splits the gradient into a \textit{Forward Term} containing $\nabla v_s$ and a \textit{Backward Term} with $\nabla v_{s'}$. Estimation of the Forward Term from a single trajectory is unbiased. Observe that, although estimates of $E$ are based on the return, which can have high variance, the error difference form in Equation \eqref{eq:dir_grad_split} scales the return by $(1-\gamma)$. This is because the error difference can be expanded as $\hat{e}_s - \hat{e}_{s'} = \hat{\delta}_s - (1 - \gamma)\hat{e}_{s'}$.
+
+The Backward Term multiplies $e_s$ by $\mathbb{E}_{s'\mid s}[\nabla v_{s'}]$, which introduces the bias. To resolve this without requiring two independent transitions from state $s$, we introduce an auxiliary value network $v_{\text{aux}}$ trained on Monte Carlo returns, define the proxy error $e_{\mathrm{aux}}(s) \doteq v_{\text{aux}}(s) - v_\theta(s)$, and substitute $e_{\mathrm{aux}}$ in the \textbf{Backward Term only}. Note that this is not the same as substituting $e_{\mathrm{aux}}$ into the \textcolor{blue!70!black}{blue term} of \eqref{eq:nabla_E_double_sampling}, and offers two advantages. First, by taking a difference $e_{\mathrm{aux}}(s) - e_{\mathrm{aux}}(s')$ we cancel constant approximation error in $v_{\text{aux}}$. Second, the Monte Carlo estimates are scaled down by $(1-\gamma)$, reducing variance by a factor of $(1-\gamma)^2$. Putting it all together yields the per-transition gradient estimator and accompanying per-transition loss $l_E(\theta, s, s', \tau, v_{\mathrm{aux}})$.
+\begin{align}
+  2\hat{g} &=[\underbrace{(1-\gamma)\nabla \hat{e}_s^2}_{\text{MC}} - \underbrace{\gamma \Delta \hat{e}(s,s')\nabla v_s}_{\text{Forward Term}} \nonumber \\
+  &\quad + \underbrace{\gamma\Delta e_{\mathrm{aux}}(s,s')\nabla v_{s'}}_{\text{Backward Term}}], \label{eq:full_sample_grad} \\
+  l_E &= \tfrac{1-\gamma}{2}\,\hat{e}_s^2 + \tfrac{\gamma}{4}\big(\hat{e}_s - \mathrm{sg}(\hat{e}_{s'})\big)^2 \nonumber \\
+  &\quad + \tfrac{\gamma}{4}\big(\mathrm{sg}(e_{\mathrm{aux},s}) - e_{\mathrm{aux},s'}\big)^2. \label{eq:surrogate_E_loss}
+\end{align}
+Where we use the shorthand $\Delta e(s,s') = e(s) - e(s')$ for any estimate of $e$.
+
+We emphasize that the purpose auxiliary network is estimation of the gradient of $E$. It is not directly used as a target for $v_\theta$, or for policy optimization. Its role is to remove double sampling bias from the backward smoothing term, similar to the role of the auxiliary Bellman-error estimator $\delta_{\mathrm{aux}}(s) \approx \bm{\delta}_s$ in Gradient TD methods \citep{Ghiassian2020Gradient, Patterson2024Generalized, Elelimy2025Deep}. In both cases, bias due to correlated variables is replaced with function approximation bias from the auxiliary network, which shrinks during training, but may never vanish entirely. [POSSIBLE TO DO: write the bias in $\hat{g}$ as a function of $V-V_{\text{aux}}$]. [POSSIBLE TODO: reference comparison of E with MC, showing that E's critic is better].
+
+\subsection{Generalizing to $E(\lambda)$} \label{sec:E_lambda}
+Equation \eqref{eq:full_sample_grad} gives one algorithm proposed in this paper, called $E(0)$. We find that $E(0)$ can lead to overly smooth value estimates in sparse reward environments, since $\bm{e} \propto \bm{1}$ minimizes $\|\bm{e}\|_{\mathrm{Dir}}^2$. We extend $E(0)$ to use $\mathrm{TD}(\lambda)$ style credit assignment, which increases the weight on $\| \bm{e} \|^2_D$, and, as we will see, extends the ``radius'' of the smoothing effect.
+
+Recall that $\mathrm{TD}(\lambda)$ \cite{sutton_td} interpolates between one-step bootstrapping ($\lambda=0$) and Monte Carlo value learning ($\lambda \rightarrow 1$). In expectation, the $\mathrm{TD}(\lambda)$ update is $J^\intercal D L \bm{\delta}$, where $L \doteq (I-\gamma \lambda P)^{-1}$. The Von-Neumann expansion $L \bm{\delta} = [\bm{\delta} + \gamma \lambda P\bm{\delta} + \dots]$ gives the ``forward view'' of TD($\lambda$).
+% Setting $\lambda \rightarrow 0$ sends $AL \rightarrow A$, yielding the one-step versions of $E$ and TD discussed in the previous sections.
+The Bellman-Smoothed Value Error can be temporally extended in the same way:
+\begin{defn}
+  The $\lambda$-Bellman-Smoothed Value Error is
+  \begin{equation}
+    E(\lambda) \doteq \frac{1}{2}\bm{e}^\intercal AL \bm{e},
+  \end{equation}
+\end{defn}
+
+Our previous results naturally extend to TD($\lambda$) and $E(\lambda)$. This is because previous theory relied on assumptions about $P$ that also hold for an appropriately defined $P_\lambda$ and ``discount rate'' $c_\lambda$.  With these, the $\lambda$ variants can be reduced the same forms already discussed. In particular, $A = A_\lambda = D(I-c_\lambda P_\lambda)$. The following theorem formalizes this.
+
+\begin{theorem}[Map to $E(\lambda)$] \label{thm:e_lambda_reduction}
+  Results of the form \ref{prop:E_is_norm} and \ref{prop:E_dirichlet}, Equation \eqref{eq:dir_grad_split}, and Theorem \ref{thm:td_contraction} all hold for TD($\lambda$) and $E(\lambda)$ with the substitution of $\gamma$ with $c_\lambda \doteq \frac{\gamma(1-\lambda)}{1-\gamma \lambda}$ and $P$ with $P_{\lambda} \doteq (1-\gamma \lambda) P L$. In particular, replacing $A$ with $A_\lambda = D(I - c_\lambda P_\lambda)$ gives TD($\lambda$) and $E(\lambda)$.
+  \begin{proof}
+    We first show that $AL = A_\lambda$. This follows from substituting $(I-\gamma P)L = I-c_\lambda P_\lambda$. To prove this latter equality, first split $I-\gamma P$ as:
+    \begin{align*}
+      I-\gamma P &= (I - \gamma \lambda P) - \gamma(1-\lambda) P = L^{-1} - \gamma(1-\lambda) P.
+    \end{align*}
+    Then, right multiplying by $L$,
+    \begin{align*}
+      (I-\gamma P)L &= I - \gamma (1-\lambda) P L \\ &= I - \underbrace{\frac{\gamma(1-\lambda)}{1-\gamma \lambda}}_{c_\lambda} \underbrace{(1-\gamma \lambda) P L}_{P_\lambda} \\
+      &= (I - c_\lambda P_\lambda).
+    \end{align*}
+    Since $P_\lambda = (1-\gamma\lambda)\sum_{k=0}^\infty (\gamma\lambda)^k P^{k+1}$ is a convex combination of powers of $P$, $P_{\lambda}$ is a row stochastic transition matrix with the same stationary distribution. In particular:
+    \begin{align*}
+      \bm{\mu}^\intercal P_\lambda &= (1-\gamma \lambda) \bm{\mu}^\intercal P L \\
+      &=(1-\gamma \lambda) \bm{\mu}^\intercal L \\
+      &=(1-\gamma \lambda) \bm{\mu}^\intercal \Big[\sum_{k=0}^\infty (\gamma \lambda)^k P^k \Big] \\
+      % &=(1-\gamma \lambda) \Big[\sum_{k=0}^\infty (\gamma \lambda)^k \bm{\mu}^\intercal P^k  \Big] \\
+      &=(1-\gamma \lambda) \Big[\sum_{k=0}^\infty (\gamma \lambda)^k \bm{\mu}^\intercal \Big] \\
+      &=(1-\gamma \lambda) \Big[\sum_{k=0}^\infty (\gamma \lambda)^k  \Big] \bm{\mu}^\intercal \\
+      &=(1-\gamma \lambda)(1-\gamma \lambda)^{-1} \bm{\mu}^\intercal = \bm{\mu}^\intercal.
+    \end{align*}
+    $P_\lambda$ is a valid transition matrix if all its entries are weakly positive, and it is row stochastic. The summation form of $P_\lambda$ above makes it clear all its entries are positive, as all entries of $P^k$ are positive for any $k \geq 0$. Given this, row stochasticity holds if and only if $P_\lambda \bm{1} = \bm{1}$, where $\bm{1}$ is the all-ones vector, which holds by a similar proof.
+  \end{proof}
+\end{theorem}
+
+\begin{corollary} \label{thm:td_lambda_E_lambda}
+  In expectation, when sampling states from $\mu$, the TD($\lambda$) update is:
+  \begin{equation}
+    \bm{\theta} \leftarrow \bm{\theta} - \frac{1}{2}\alpha\big[  \nabla_\theta E(\lambda) - J_{\theta}^\intercal K_\lambda e \big] \label{eq:td_lambda_update_expected}
+  \end{equation}
+  Where $K_\lambda$ is the skew-symmetric component of $A_\lambda$.
+\end{corollary}
+\begin{corollary} \label{thm:sampling_form_E_lambda} With the assumptions from Proposition \ref{prop:E_dirichlet}, $E(\lambda)$ can be written as:
+  \begin{align}
+    E(\lambda) &= (1 - c_\lambda) \Vert{}\bm{e}\Vert{}_D^2 + \frac{c_\lambda}{2} \sum_{i,j} \mu_i [P_\lambda]_{ij} (e_i - e_j)^2
+  \end{align}
+\end{corollary}
+Taken together, Corollaries \ref{thm:td_lambda_E_lambda} and \ref{thm:sampling_form_E_lambda} emphasize that increasing $\lambda$ has two effects:
+\begin{enumerate}
+  \item \textbf{Anchor weighting:} Increases the weight on the MSE term $(1-c_\lambda)\|\bm{e}\|_D^2$.
+  \item \textbf{Smoothing reach:} Increases how far along a trajectory the energy term considers.
+\end{enumerate}
+
+\subsection{Sampling $E(\lambda)$}
+We sample $E(\lambda)$ using an auxiliary value network exactly as before. We provide two methods for sampling $E(\lambda)$. The first samples a time-step from a geometric distribution. It is compatible with transition level minibatching (e.g. standard PPO), but it adds variance in the estimator. The second performs an exact scan to
+\paragraph{Geometric Sampled Jump Length $E(\lambda)$.}
+To sample from $P_\lambda$, we use the fact that $P_\lambda$ is a geometric mixture of powers of $P$:
+\[
+  P_\lambda
+  = \sum_{m=1}^{\infty} (1-\gamma\lambda)(\gamma\lambda)^{m-1} P^m
+  = \mathbb{E}_{m \sim \mathrm{Geom}(1-\gamma\lambda)}[P^m],
+\]
+where each $m$-step transition matrix $P^m$ has weight $(1-\gamma\lambda)(\gamma\lambda)^{m-1}$ and the jump length $m \sim \mathrm{Geom}(1-\gamma\lambda)$ has mean $\mathbb{E}[m] = \frac{1}{1-\gamma\lambda}$. To sample the gradient of $E(\lambda)$ we sample a jump length $m$, and substitute $(s_t, s_{t+m})$ for $(s, s')$ and $c_\lambda$ for $\gamma$ in our surrogate loss \eqref{eq:surrogate_E_loss}.
+
+In practice, fixed-length rollouts ($T=128$ or $256$) can end before a sampled jump $m$ completes, especially as $t$ approaches $T$. We handle out-of-horizon edge cases by falling back to the Monte Carlo return term.
+
+\paragraph{Exact Scan (Analytic) $E(\lambda)$.}
+When multistep trajectories are available in the minibatch, we can estimate the gradient of $E(\lambda)$ at once for every state in the trajectory, similarly to the multi-step Gradient TD method $\mathrm{TDRC}(\lambda)$ \citep{Ghiassian2020Gradient}. Combining the Forward Term $-\frac{c_\lambda}{2} J^\intercal D(I - P_\lambda)\bm{e}$ with half of the MC anchor in the Dirichlet gradient of $E(\lambda)$ recovers $-\frac{1}{2}J^\intercal D(I - c_\lambda P_\lambda)\bm{e} = -\frac{1}{2}J^\intercal D L \bm{\delta}$, giving
+\begin{align}
+  \nabla_\theta E(\lambda)
+  &= \underbrace{-\tfrac{1 - c_\lambda}{2} J^\intercal D \bm{e}}_{\text{MC anchor}}
+  \; \underbrace{-\tfrac{1}{2} J^\intercal D L \bm{\delta}}_{\text{Forward }\mathrm{TD}(\lambda)} \nonumber \\
+  &\quad + \underbrace{\tfrac{c_\lambda}{2}\mathbb{E}_{P_\lambda}\!\big[(e_s - e_{s'})\nabla v_{s'}\big]}_{\text{Backward Term}}. \label{eq:E_lambda_dir_grad}
+\end{align}
+Along a trajectory $(s_0, r_0, s_1, \dots, s_T)$, each term is computed in $O(T)$ time:
+
+\emph{MC anchor \& Forward $\mathrm{TD}(\lambda)$ term.} The MC anchor is estimated per step as $-\frac{1-c_\lambda}{2}\hat{e}_t \nabla v_t$. The forward term $-\frac{1}{2}J^\intercal D L \bm{\delta}$ is directly proportional to the expected $\mathrm{TD}(\lambda)$ update: at each step $t$, $(L\bm{\delta})_{s_t} = \mathbb{E}[\sum_{k=0}^\infty (\gamma\lambda)^k \hat{\delta}_{t+k} \mid s_t]$ multiplies a single state's gradient $\nabla v_t$, so we estimate it via the standard reverse scan $\delta_t^\lambda = \hat{\delta}_t + \gamma\lambda\,\delta_{t+1}^\lambda$, giving $-\frac{1}{2}\delta_t^\lambda \nabla v_t$.
+
+\emph{Backward Term.} Expanding $P_\lambda = (1-\gamma\lambda)\sum_{m=1}^\infty (\gamma\lambda)^{m-1} P^m$ (so $\frac{c_\lambda}{2}(1-\gamma\lambda) = \frac{\gamma(1-\lambda)}{2}$) and substituting $e_{\aux}$ to remove double-sampling bias yields a weighted sum over all pairs $(s_t, s_u)$ with $t < u$. Holding each destination state $s_u$ fixed and collecting its contributions from all earlier states $t < u$ (all multiplying the same $\nabla v_u$) gives the backward gradient at step $u$:
+\begin{align*}
+  &\frac{\gamma(1-\lambda)}{2}\sum_{t=0}^{u-1} (\gamma\lambda)^{u-t-1}\big(e_{\aux, t} - e_{\aux, u}\big)\nabla v_u \\
+  &\quad = \frac{\gamma(1-\lambda)}{2}\big(b_u - w_u\,e_{\aux, u}\big)\nabla v_u,
+\end{align*}
+where the two scalar running totals $b_u \doteq \sum_{t=0}^{u-1}(\gamma\lambda)^{u-t-1} e_{\aux, t}$ and $w_u \doteq \sum_{t=0}^{u-1}(\gamma\lambda)^{u-t-1}$ satisfy $O(1)$-per-step forward recurrences (initialized and reset to $0$ at episode boundaries):
+\begin{equation*}
+  b_u = e_{\aux, u-1} + \gamma\lambda b_{u-1}, \qquad w_u = 1 + \gamma\lambda w_{u-1}.
+\end{equation*}
+Thus, the full trajectory gradient requires one reverse scan ($\delta_t^\lambda$) and one forward scalar scan ($b_u, w_u$). In our Brax implementation, weighting the Dirichlet smoothness term by $2\times$ relative to the MC anchor (minimizing $\frac{1-c_\lambda}{2}\|\bm{e}\|_D^2 + c_\lambda\|\bm{e}\|_{\mathrm{Dir}, P_\lambda}^2$) absorbs the MC anchor completely into the purely TD-driven forward branch $-J^\intercal D L \bm{\delta}$ alongside $+c_\lambda \mathbb{E}_{P_\lambda}[(e_s - e_{s'})\nabla v_{s'}]$, enabling a direct, matched $O(T)$ comparison against $\mathrm{TDRC}(\lambda)$ without Monte Carlo returns in the critic update.
+
+\section{Related Work}
+
+\textbf{Convergence of Nonlinear TD:} When the policy induces a reversible Markov chain ($DP = P^\intercal D$), \citet{Ollivier2018Approximate}
+showed that TD learning is equivalent to gradient descent on $E$. That work was also the first to define and analyze $E$, which is the central mathematical object of this work. Subsequent work
+by \citet{Brandfonbrener2020Geometric} contains an analysis of TD learning that is similar to our theory. They provide sufficient conditions for non-linear TD learning to converge to the true value function. Like our own, their conditions relate the reversibility of the Markov chain to the gradient of the value function. However, their result assumes that that the Neural Tangent Kernel Matrix $JJ^\intercal$ has full rank, which is unlikely to be true in large state spaces. In contrast, we establish a necessary and sufficient condition for TD to decrease $E$ without this requirement: showing that TD fails to contract whenever non-reversible dynamics combine with consecutive state gradient aliasing to cancel contraction.
+
+\textbf{Feature Similarity Across States:} Prior work has noted that the main source of instability in TD learning is gradient update to $v_\theta(s)$ modifying its bootstrapped target, ($r+\gamma v_\theta(s')$). To mitigate this, \citet{DurugkarTD} constrained the update, orthogonalizing $\nabla v_\theta(s)$ and $\nabla v_\theta(s')$. However, this approach slows learning, changes the fixed points of TD learning, and has not been validated for larger scale deep RL. Empirical investigation by \citet{Bengio2020Interference} found that TD learning tends to memorize compared to supervised gradient descent, with updates leading to higher errors at nearby states and on held out environment seeds. Their findings are a precursor to our work: they find that when gradient aliasing is high and the TD error oscillates between positive and negative, DQN's performance on Atari suffers. Our analysis of TD learning's error dynamics demonstrates that this is a symptom of irreversibility combined with consecutive state aliasing. Moreover, we refine it by showing that consecutive state aliasing will only destabilize TD learning if there is enough irreversibility in the environment. Our proposed approach, direct minimization of $E$, is free to assign consecutive states similar features, which may be useful since states that are nearby in the Markov chain likely have similar values.
+
+\textbf{Gradient TD Methods:} In order to obtain a bootstrapping algorithm that uses a valid gradient, Gradient TD methods (\citet{Sutton2009Fastb}; \citet{Maei2009Convergent}; \citet{Ghiassian2020Gradient}; \citet{Patterson2024Generalized}; \citet{Elelimy2025Deep}) construct an objective that has the TD fixed point as its global minimum. GTD must add complexity in order to get around the double sampling problem -- a
+bias inherent in estimating the gradient of the GTD objective from single samples of the form $s \rightarrow s'$. To remove this bias, Gradient TD methods rely on auxiliary estimation of the TD error (\citet{Sutton2009Fastb}; \citet{Ghiassian2020Gradient}; \citet{Elelimy2025Deep}). Our work differs from GTD methods in its objective -- we focus on the minimization of a value error, rather than minimization of a (projected) Bellman Error. This implies that if our objective decreases, then the estimator is closer to the true value function. In contrast, a TD fixed point may be reached purely due to balance between the contractive and anti-contractive forces in the TD learning dynamics. From this point, the parameters of the value function could decrease the value error, but TD methods, including GTD methods will not make such a change. Unlike our method, GTD methods can be used for one-step learning, including off policy learning. Our method also uses an auxiliary network to get around the double sampling problem.
+
+\textbf{Minimization of E:} In his analysis of $E$, \citet{Ollivier2018Approximate} showed that the bias in the policy gradient due to approximating the value function can be bounded by $E$. This motivates minimization of $E$ as a good choice of objective for policy optimization. However, he noted that explicit minimization of $E$ on non-reversible MDPs requires obtaining backward transitions leading to $s'$. We provide an unbiased sampling estimate of $E$ based on a decomposition of the contribution from forward and backward transitions, the latter of which we use an auxiliary value network, trained with MC, to remove bias due to the double sampling problem. We also introduce $E(\lambda)$ as a generalization of $E$, which interpolates between $E$ minimization and Monte Carlo. Our deep RL experiments, indicate that our approximate estimator of $\nabla E(\lambda)$ generally outperforms $TD(\lambda)$ at every value of $\lambda$, and $E(\lambda < 1.0)$ outperforms $TD(\lambda=1)$, which is Monte Carlo.
+
+\subsection{More Related Work}
+\citet{tang2023towards} build on \citet{Ollivier2018Approximate}, and analyze the evolution of the penultimate layer of the value network under TD learning and MC.
+
+\citet{LiuTemporal} also relate \citet{Ollivier2018Approximate} to non-reversible Markov chains, to provide convergence results for \textit{linear} TD. They analyze a quantity that has the same mathematical form as $E$, but which reaches zero at the TD fixed point, rather than the true value function. In contrast, we analyze the true value error $\mathbf{e} = \mathbf{V} - \mathbf{v}_\theta$ under nonlinear function approximation, and derive a practical algorithm that directly follows the gradient of $E_\lambda(\mathbf{e})$.
+
+\citet{Gallici2025SIMPLIFYING} provide an analysis of TD in the infinite network width regime, ultimately suggesting that the combination of layer norm with ridge regularization stabilizes off-policy nonlinear TD, ensuring convergence to a regularized TD fixed point. Their analysis focuses on mitigating off-policy divergence. Unlike our work, they do not completely remove gradient interference from non-reversible dynamics, as shown by the fact that they use $\lambda$-returns rather than one-step bootstrapping in their experiments. In contrast, our method for optimizing $E$ works well for all values of $\lambda \in [0,1]$.
+
+\bibliography{main}
+\bibliographystyle{icml2026}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% APPENDIX
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
+\appendix
+\onecolumn
+
+\section{Deferred Proofs} \label{app:proofs}
+
+\subsection{Proof of Proposition~\ref{prop:E_dirichlet} (Dirichlet Decomposition of $E$)}
+
+\begin{proof}
+  Expanding the form due to Proposition \ref{prop:E_is_norm}:
+  \begin{align*}
+    2E &= \bm{e}^\intercal D(I - \gamma P)\bm{e} \\
+    &= \sum_s \mu(s) e(s)^2 - \gamma\,\sum_{s,s'} \mu(s) P(s' \mid s) e(s)e(s') \\
+    &= (1 - \gamma)\mathbb{E}_{s}[e_s^2] + \gamma\Big({\color{blue!70!black}\mathbb{E}_{s}[e_s^2] - \mathbb{E}_{s,s'}[e_s e_{s'}]}\Big).
+  \end{align*}
+  We condense notation, using $e_s$ for $e_\theta(s)$, and so on. We must show that the blue expression equals the Dirichlet semi-norm, an average of squared differences of the form $(e_i - e_{j})^2 = e_i^2 - 2e_i e_{j} + e_{j}^2$.
+  \begin{align*}
+    {\color{blue!70!black}\mathbb{E}_{s}[e_s^2] - \mathbb{E}_{s,s'}[e_s e_{s'}]} &= \frac{1}{2} \big( \mathbb{E}_{s}[e_s^2]- 2\mathbb{E}_{s,s'}[e_s e_{s'}]  + \mathbb{E}_{s}[e_{s}^2] \big) \\
+    &= \frac{1}{2}\mathbb{E}_{s,s'}\big( e_s^2- 2e_s e_{s'}  +e_{s}^2 \big) \\
+    &= \frac{1}{2}\mathbb{E}_{s,s'}\big( e_s^2- 2e_s e_{s'}  + {\color{red!70!black} e_{s'}^2} \big) \quad \text{(stationarity)} \\
+    &= \frac{1}{2}\mathbb{E}_{s,s'} (e_s - e_{s'})^2 = \|\bm{e}_\theta \|_{\mathrm{Dir}}^2.
+  \end{align*}
+  The step due to stationarity substitutes $\mathbb{E}_{s,s'}[e_{s'}^2] = \sum_{s,s'}\mu(s)P(s' \mid s) e(s')^2 = \sum_{s'}\mu(s')e(s')^2$.
+\end{proof}
+
+\subsection{Proof of Equations~\eqref{eq:J_S_e} and \eqref{eq:J_K_e} in Theorem~\ref{thm:td_contraction}}
+
+\begin{proof}
+  Recall that $S = \frac{1}{2}(A + A^\intercal)$ and $K = \frac{1}{2}(A - A^\intercal)$, so $J^\intercal S \bm{e} = \frac{1}{2}(J^\intercal A \bm{e} + J^\intercal A^\intercal \bm{e})$ and $J^\intercal K \bm{e} = \frac{1}{2}(J^\intercal A \bm{e} - J^\intercal A^\intercal \bm{e})$ (dropping $\theta$ subscripts throughout). We first write $J^\intercal A \bm{e}$ as an expectation over $s \sim \bm{\mu},\; s' \sim P(\cdot \mid s)$:
+  \begin{align}
+    J^\intercal A \bm{e} &= J^\intercal D(I - \gamma P)\bm{e} = \mathbb{E}_{s, s'}\Big[\nabla v(s)\big(e(s) - \gamma e(s')\big)\Big]. \label{eq:J_A_e}
+  \end{align}
+  Similarly, for $J^\intercal A^\intercal \bm{e}$:
+  \begin{align}
+    J^\intercal A^\intercal \bm{e} &= J^\intercal D \bm{e} - \gamma J^\intercal P^\intercal D \bm{e}
+    = \mathbb{E}_{s, s'}\Big[\nabla v(s) e(s) - \gamma \nabla v(s') e(s)\Big]. \label{eq:J_A_T_e}
+  \end{align}
+  Since $\bm{\mu}$ is stationary, $\mathbb{E}_s[\nabla v(s) e(s)] = \mathbb{E}_{s'}[\nabla v(s') e(s')]$, allowing us to rewrite \eqref{eq:J_A_T_e} as
+  \begin{align}
+    J^\intercal A^\intercal \bm{e} &= \mathbb{E}_{s, s'}\Big[\nabla v(s')\big(e(s') - \gamma e(s)\big)\Big]. \label{eq:J_A_T_e_stationary}
+  \end{align}
+  Taking half the sum of \eqref{eq:J_A_e} and \eqref{eq:J_A_T_e_stationary} gives
+  \begin{align*}
+    J^\intercal S \bm{e}
+    &= \frac{1}{2}\big(J^\intercal A \bm{e} + J^\intercal A^\intercal \bm{e}\big) \\
+    &= \frac{1}{2}\mathbb{E}_{s, s'}\Big[\nabla v(s) e(s) + \nabla v(s') e(s') - \gamma\big(\nabla v(s) e(s') + \nabla v(s') e(s)\big)\Big].
+  \end{align*}
+  Splitting $1 = (1 - \gamma) + \gamma$ on the first two terms and applying stationarity ($\frac{1}{2}\mathbb{E}_{s, s'}[\nabla v(s) e(s) + \nabla v(s') e(s')] = \mathbb{E}_s[\nabla v(s) e(s)]$) to the $(1 - \gamma)$ part yields \eqref{eq:J_S_e}:
+  \begin{align*}
+    J^\intercal S \bm{e}
+    &= (1 - \gamma)\mathbb{E}_s\big[\nabla v(s) e(s)\big]
+    + \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\big(\nabla v(s) - \nabla v(s')\big)\big(e(s) - e(s')\big)\Big].
+  \end{align*}
+  Similarly, taking half the difference of \eqref{eq:J_A_e} and \eqref{eq:J_A_T_e_stationary} gives
+  \begin{align*}
+    J^\intercal K \bm{e}
+    &= \frac{1}{2}\big(J^\intercal A \bm{e} - J^\intercal A^\intercal \bm{e}\big) \\
+    &= \frac{1}{2}\mathbb{E}_{s, s'}\Big[\nabla v(s) e(s) - \nabla v(s') e(s') + \gamma\big(\nabla v(s') e(s) - \nabla v(s) e(s')\big)\Big].
+  \end{align*}
+  By stationarity, $\mathbb{E}_{s, s'}[\nabla v(s) e(s) - \nabla v(s') e(s')] = 0$, so replacing its coefficient $1$ with $\gamma$ leaves the expectation unchanged and factors directly into \eqref{eq:J_K_e}:
+  \begin{align*}
+    J^\intercal K \bm{e}
+    &= \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\nabla v(s) e(s) - \nabla v(s') e(s') + \nabla v(s') e(s) - \nabla v(s) e(s')\Big] \\
+    &= \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\big(\nabla v(s) + \nabla v(s')\big)\big(e(s) - e(s')\big)\Big].
+  \end{align*}
+\end{proof}
+
+\section{Additional 1D Chain MRP Results} \label{app:chain}
+
+Figure~\ref{fig:chain_all_pfwd} extends the 32-state 1D chain experiment from Section~\ref{sec:td} across three transition asymmetries: deterministic forward drift ($p_{\mathrm{fwd}} = 1.00$, $\|K\|_F/\|S\|_F = 0.57$), asymmetric random walk ($p_{\mathrm{fwd}} = 0.75$, $\|K\|_F/\|S\|_F = 0.29$), and reversible random walk ($p_{\mathrm{fwd}} = 0.50$, $\|K\|_F/\|S\|_F = 0.02$). As predicted by Theorem~\ref{thm:td_contraction}, TD(0) matches $E$-minimization when the chain is reversible ($p_{\mathrm{fwd}} = 0.50$) even at $\rho_0 = +0.99$, but degrades sharply relative to $E$-minimization as irreversibility ($K$) and consecutive-state gradient aliasing ($\rho_0$) increase together.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/chain_all_pfwd_curves.pdf}
+  \caption{\textbf{32-State 1D Chain MRP Across Transition Asymmetry $p_{\mathrm{fwd}} \in \{1.00, 0.75, 0.50\}$ ($\gamma = 0.99$).} Each panel compares exact TD(0) and $E$-minimization from identical initial parameters using a shared Adam learning rate tuned for TD(0). In the reversible regime (bottom row, $K \approx \bm{0}$), TD(0) and $E$-minimization nearly coincide regardless of $\rho_0$; under irreversible dynamics (top two rows), high gradient aliasing causes TD(0) to oscillate or stall while $E$-minimization converges cleanly.}
+  \label{fig:chain_all_pfwd}
+\end{figure*}
+
+\end{document}
+
+% \textbf{Truncation Bias}
+% When sampling $E$ using truncated rollouts of length $T$ rather than episodic episodes,
+% one can use the $T$-step bootstrapped return, leading to the following approximation of $e_i$
+% \begin{equation}
+%   G^T_i &= \sum_{t=0}^{T-1} \gamma^t r_t + \gamma^T \overline{v}(s_T) | s_0=s_i \\
+%   e_i &\approx \delta^T_i &= G^T_i - \overline{v}(s_i) \label{eq:approxewithdelta}
+% \end{equation}
+
+% The quality of the approximation in Equation \ref{eq:approxewithdelta} improves with $T$, becoming exact as $T \rightarrow \infty$.
+
+% We call the bias in estimating the the Bellman Smoothed Value Error with $\delta^T_i$ instead of $e_i$ \textit{truncation bias}. Using the Generalized Advantage Estimation (GAE) with $\lambda=1$ on fixed-length rollouts will result in truncation bias increasing with the position in the rollout, finally resulting in $e_T$ being approximated by $\delta_t$. Examining the energy for this final transition:
+
+% \begin{align}
+%   \mathcal{E}_T &\approx \frac{1}{2} (G_T - v(s_T) - G_{T+1} + v(s_{T+1}) )^2 \\
+%   &\approx \frac{1}{2} (r_T + \gamma \overline v(s_{T+1}) - v(s_T) - (v(s_{T+1}) - v(s_{T+1}) ))^2 \\
+%   &\approx \frac{1}{2} (r_T + \gamma \overline v(s_{T+1}) - v(s_T))^2
+% \end{align}
+
+% That is, the estimate of $E$ obtained at the final step in the batch reverts to $\mathcal{L}_{TD}$.
+
+% \textbf{Experiment: Truncation Bias}
+% We examine how truncation bias scales on small environments. We run PPO on each environment. PPO's update step first collects $B$ parallel trajectories of length $T$, and then updates the actor and critic for a number of gradient steps. At each update step, we compute the expectation of the gradient $\bm{g}^* = \mathbb{E}_\mu \nabla_\theta E$, and the estimate on the sampled data $\hat{\bm{g}} = \frac{1}{TB}\sum_{b=1}^B \sum_{t=1}^T \nabla_\theta l_e(s_{b,t}, s_{b,t+1}, G^T_{b,t}, G^T_{b, t+1})$. Both $\hat{\bm{g}}$ and $\bm{g}^*$ are length $k$ vectors in paramter space. The MSE $\|\hat{\bm{g}} - \bm{g}^*\|_2^2$ is the sum of the squared truncation bias and variance.
+
+% % ------------------------------------------------------------------------------
+% % Figure: Performance on Tasks with T
+% % ------------------------------------------------------------------------------
+% \begin{figure*}[ht]
+%   \centering
+%   \includegraphics[width=\textwidth]{figures/cross_env_policy_returns_all_T.pdf}
+%   \caption{\textbf{Performance of PPO using E-Based Critic by Horizon}
+%   Performance of PPO with value learning due to the (sampled) Bellman Smoothed Value Loss for different horizon values $T$. Each horizon still has the same number of samples and gradient steps per update.}
+%   \label{fig:small_ppo_performance_by_T}
+% \end{figure*}
+% % ------------------------------------------------------------------------------
+% % End Figure
+% % ------------------------
+
+% Figure \ref{fig:small_ppo_performance_by_T} shows performance during learning for each considered rollout length $T$, demonstrating that performance generally improved with $T$.
+
+% Figure \ref{fig:squared_error_trajectories} shows estimated $\text{Bias}^2$ and Variance, finding that generally the bias decreases with $T$, while variance increases.
+
+% Figure \ref{fig:squared_error_trajectories} shows the mean squared error of the gradient $\|\hat{\bm{g}} - \bm{g}^*\|_2^2$ during learning.
+
+% % Figure \ref{fig:final_return_vs_T} shows final performance as a function of $T$.
+% ------------------------------------------------------
+
+% % ------------------------------------------------------------------------------
+% % Figure 1: Main Bias-Variance Decomposition across Horizons T
+% % ------------------------------------------------------------------------------
+% \begin{figure*}[ht]
+%   \centering
+%   \includegraphics[width=\textwidth]{figures/cross_env_bias_variance_summary.pdf}
+%   \caption{\textbf{Bias-Variance Trade-off in Bellman Error Gradient Estimation ($N = B \times T = 16{,}384$).}
+%   Decomposition of the total gradient mean squared error $\|\hat{\bm{g}} - \bm{g}^*\|_2^2 = \text{Bias}^2 + \text{Variance}$ across rollout horizons $T \in \{8, 64, 128, 512, 1024\}$. As the rollout horizon $T$ increases, truncation bias strictly decreases as the $T$-step return approximation $\delta_i^T \to e_i$ becomes exact. Concurrently, sample variance increases due to the reduced number of parallel trajectory rollouts $B = N / T$ under a fixed computational budget. Note that there is bias in the estimate of $\text{Bias}^2$ itself, preventing it from going to zero.}
+%   \label{fig:truncation_bias_variance}
+% \end{figure*}
+% % ------------------------------------------------------------------------------
+% % End Figure
+% % ------------------------------------------------------------------------------
+% % ------------------------------------------------------------------------------
+% % Figure 2: Learning Curves (Gradient MSE Trajectories & Final Return vs T)
+% % ------------------------------------------------------------------------------
+% \begin{figure*}[t]
+%   \centering
+%   % Top panel: Full page width
+%   \begin{subfigure}[b]{\textwidth}
+%     \centering
+%     \includegraphics[width=\textwidth]{figures/cross_env_squared_error_trajectories.pdf}
+%     \caption{Gradient Squared Error $\|\hat{\bm{g}} - \bm{g}^*\|_2^2$ Across Learning Updates (Log Scale)}
+%     \label{fig:squared_error_trajectories}
+%   \end{subfigure}
+
+%   \vspace{0.8em} % Spacing between panels
+
+%   % Bottom panel: Full page width
+%   \begin{subfigure}[b]{\textwidth}
+%     \centering
+%     \includegraphics[width=\textwidth]{figures/cross_env_final_return_vs_T.pdf}
+%     \caption{Asymptotic Policy Performance $V^\pi(s_0)$ as a Function of Rollout Horizon $T$}
+%     \label{fig:final_return_vs_T}
+%   \end{subfigure}
+
+%   \caption{\textbf{Gradient Error and Policy Performance by Rollout Length.}
+%   \textbf{(a)} The empirical gradient MSE $\|\hat{\bm{g}} - \bm{g}^*\|_2^2$ over policy updates across 7 environments. Shorter horizons suffer from persistent truncation bias floors, while longer horizons ($T \ge 512$) drive gradient error orders of magnitude lower.
+%   \textbf{(b)} Final policy return $V^\pi(s_0)$ vs. horizon $T$, demonstrating that reducing truncation bias usually improves downstream policy optimization.}
+%   \label{fig:error_and_return_curves}
+% \end{figure*}
+% % ------------------------------------------------------------------------------
+% % End Figure
+% % ------------------------------------------------------------------------------
+
+% \section{Deep RL Experiments}
+
+% \begin{figure*}[ht]
+%   \centering
+%   \includegraphics[width=\textwidth]{figures/td0_vs_e_gymnax.pdf}
+%   \caption{\textbf{Gymnax TD(0) vs E(0).}
+%   Decomposition of the total gradient mean squared error $\|\hat{\bm{g}} - \bm{g}^*\|_2^2 = \text{Bias}^2 + \text{Variance}$ across rollout horizons $T \in \{8, 64, 128, 512, 1024\}$. As the rollout horizon $T$ increases, truncation bias strictly decreases as the $T$-step return approximation $\delta_i^T \to e_i$ becomes exact. Concurrently, sample variance increases due to the reduced number of parallel trajectory rollouts $B = N / T$ under a fixed computational budget. Note that there is bias in the estimate of $\text{Bias}^2$ itself, preventing it from going to zero.}
+%   \label{fig:gymnaxetd}
+% \end{figure*}
+
+% \subsection*{Bias-Variance Decomposition of Gradient Estimates}
+
+% Let $\bm{g}^* = \mathbb{E}_{\mu^\pi}[\nabla_\theta \mathcal{E}]$ denote the exact expected Bellman error gradient in parameter space $\mathbb{R}^k$, and let $\hat{\bm{g}} \in \mathbb{R}^k$ denote the empirical gradient computed from a batch of $B$ rollout trajectories of horizon $T$.
+
+% \subsubsection*{1. Population Bias-Variance Decomposition}
+% Defining the population expectation of the sampled gradient as $\bm{\mu}_{\hat{\bm{g}}} \triangleq \mathbb{E}[\hat{\bm{g}}]$, the total Mean Squared Error (MSE) decomposes into the squared truncation bias and the trace of the gradient covariance matrix:
+% \begin{align}
+%   \mathrm{MSE}(\hat{\bm{g}})
+%   &\triangleq \mathbb{E}\left[ \|\hat{\bm{g}} - \bm{g}^*\|_2^2 \right] \nonumber \\
+%   &= \mathbb{E}\left[ \|\left(\hat{\bm{g}} - \bm{\mu}_{\hat{\bm{g}}}\right) + \left(\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\right)\|_2^2 \right] \nonumber \\
+%   &= \|\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\|_2^2
+%      + \mathbb{E}\left[ \|\hat{\bm{g}} - \bm{\mu}_{\hat{\bm{g}}}\|_2^2 \right]
+%      + 2\,\underbrace{\mathbb{E}\left[\hat{\bm{g}} - \bm{\mu}_{\hat{\bm{g}}}\right]^\top}_{=\,\bm{0}} \left(\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\right) \nonumber \\
+%   &= \underbrace{\|\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\|_2^2}_{\text{Truncation Bias}^2}
+%      + \underbrace{\vphantom{\|\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\|_2^2} \operatorname{Tr}\left(\operatorname{Cov}(\hat{\bm{g}})\right)}_{\text{Sample Variance}}. \label{eq:pop_bias_var}
+% \end{align}
+
+% \subsubsection*{2. Empirical Sample-Level Decomposition}
+% In empirical experiments, we evaluate $M$ independent stochastic runs (seeds) $\{\hat{\bm{g}}^{(m)}\}_{m=1}^M$ under identical policy parameters, and compute the sample mean gradient:
+% \begin{equation}
+%   \bar{\bm{g}} = \frac{1}{M} \sum_{m=1}^M \hat{\bm{g}}^{(m)}.
+% \end{equation}
+% By Huygens' sum-of-squares identity, the total empirical MSE partitions exactly into two non-negative terms:
+% \begin{align}
+%   \underbrace{\frac{1}{M} \sum_{m=1}^M \|\hat{\bm{g}}^{(m)} - \bm{g}^*\|_2^2}_{\widehat{\mathrm{MSE}}}
+%   &= \underbrace{\|\bar{\bm{g}} - \bm{g}^*\|_2^2}_{\widehat{\mathrm{Bias}}^2_{\mathrm{sample}}}
+%    + \underbrace{\frac{1}{M} \sum_{m=1}^M \|\hat{\bm{g}}^{(m)} - \bar{\bm{g}}\|_2^2}_{\widehat{\mathrm{Var}}_{\mathrm{sample}}}. \label{eq:sample_bias_var}
+% \end{align}
+% This algebraic identity guarantees that $\widehat{\mathrm{MSE}} \equiv \widehat{\mathrm{Bias}}^2_{\mathrm{sample}} + \widehat{\mathrm{Var}}_{\mathrm{sample}}$ strictly holds across all seeds and horizons without leaving an unassigned residual or generating negative quantities on logarithmic plots.
+
+% \subsubsection*{3. Finite-Sample Expectation of the Estimator}
+% Taking the expectation of the empirical plug-in bias estimator $\widehat{\mathrm{Bias}}^2_{\mathrm{sample}}$ reveals that it is a biased estimator of the true population squared bias $\|\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\|_2^2$:
+% \begin{align}
+%   \mathbb{E}\left[ \widehat{\mathrm{Bias}}^2_{\mathrm{sample}} \right]
+%   &= \mathbb{E}\left[ \|\bar{\bm{g}} - \bm{g}^*\|_2^2 \right] \nonumber \\
+%   &= \mathbb{E}\left[ \|\left(\bar{\bm{g}} - \bm{\mu}_{\hat{\bm{g}}}\right) + \left(\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\right)\|_2^2 \right] \nonumber \\
+%   &= \|\bm{\mu}_{\hat{\bm{g}}} - \bm{g}^*\|_2^2 + \mathbb{E}\left[ \|\bar{\bm{g}} - \bm{\mu}_{\hat{\bm{g}}}\|_2^2 \right] \nonumber \\
+%   &= \|\text{Bias}(\hat{\bm{g}})\|_2^2 + \frac{1}{M} \operatorname{Tr}\left(\operatorname{Cov}(\hat{\bm{g}})\right). \label{eq:bias_floor}
+% \end{align}
+% Consequently, due to the convexity of the $L_2$ norm (Jensen's inequality), $\widehat{\mathrm{Bias}}^2_{\mathrm{sample}}$ carries an unavoidable additive variance penalty of $\frac{1}{M}\mathrm{Var}(\hat{\bm{g}})$. Even in the asymptotic limit where truncation bias vanishes ($\bm{\mu}_{\hat{\bm{g}}} \to \bm{g}^*$ as $T \to \infty$), the empirical sample bias hits a noise floor of $\frac{1}{M}\mathrm{Var}(\hat{\bm{g}}) > 0$.
+
+% An unbiased estimator of population squared bias is given by:
+% \begin{equation}
+%   \widehat{\mathrm{Bias}}^2_{\mathrm{unbiased}} = \|\bar{\bm{g}} - \bm{g}^*\|_2^2 - \frac{1}{M-1}\widehat{\mathrm{Var}}_{\mathrm{sample}},
+% \end{equation}
+% which subtracts the finite-sample variance penalty at the expense of potentially admitting negative values under finite sample noise when the true bias is negligible.
+
+% You can have as much text here as you want. The main body must be at most $8$
+% pages long. For the final version, one more page can be added. If you want, you
+% can use an appendix like this one.
+
+% The $\mathtt{\backslash onecolumn}$ command above can be kept in place if you
+% prefer a one-column appendix, or can be removed if you prefer a two-column
+% appendix.  Apart from this possible change, the style (font size, spacing,
+% margins, page numbering, etc.) should be kept the same as the main body.
+% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% % This document was modified from the file originally made available by
+% % Pat Langley and Andrea Danyluk for ICML-2K. This version was created
+% % by Iain Murray in 2018, and modified by Alexandre Bouchard in
+% % 2019 and 2021 and by Csaba Szepesvari, Gang Niu and Sivan Sabato in 2022.
+% % Modified again in 2023 and 2024 by Sivan Sabato and Jonathan Scarlett.
+% % Previous contributors include Dan Roy, Lise Getoor and Tobias
+% % Scheffer, which was slightly modified from the 2010 version by
+% % Thorsten Joachims & Johannes Fuernkranz, slightly modified from the
+% % 2009 version by Kiri Wagstaff and Sam Roweis's 2008 version, which is
+% % slightly modified from Prasad Tadepalli's 2007 version which is a
+% % lightly changed version of the previous year's version by Andrew
+% % Moore, which was in turn edited from those of Kristian Kersting and
+% % Codrina Lauth. Alex Smola contributed to the algorithmic style files.

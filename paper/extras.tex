@@ -1,0 +1,504 @@
+\section{Bellman-Smoothed Value Error}
+
+\subsection{\citet{Ollivier2018Approximate} Policy Gradient Theorem}
+The purpose of the value estimate is ultimately to improve the policy. It's understood that the policy gradient is invariant to shifts in the value -- it's only the relative differences of state values that affects this. \citet{Ollivier2018Approximate} formalizes this -- linking the policy gradient's bias due to value function approximation to $E$.
+
+Consider a differentiable policy $\pi_\phi$.
+Define the stationary transition distribution $\xi(s,a,s') \doteq \mu(s)\pi_\varphi(a|s)P_{\text{env}}(s'|s,a)$. The exact policy gradient makes the following change in parameter space, $\phi \gets \phi + \alpha \Delta \phi$, with the update given by:
+$$\Delta\varphi \triangleq \mathbb{E}_{(s,a,s') \sim \xi}\!\left[\big(r(s,a,s') + \gamma V(s') - V(s)\big)\,\nabla_\varphi \ln \pi_\varphi(a|s)\right].$$
+Using $v_\theta$ in lieu of $V$ incurs bias. We write the approximate update as:
+$$\widehat{\Delta\varphi} \triangleq \mathbb{E}_{(s,a,s') \sim \xi}\!\left[\big(r(s,a,s') + \gamma v_\theta(s') - v_\theta(s)\big)\,\nabla_\varphi \ln \pi_\varphi(a|s)\right].$$
+
+\begin{proposition}
+  [\citet{Ollivier2018Approximate}; Theorem 4]
+  Define $\mathcal{I}(\varphi) \triangleq \mathbb{E}_{s \sim \mu,\, a \sim \pi_\varphi(\cdot|s)}\!\left[\|\nabla_\varphi \ln \pi_\varphi(a|s)\|_2^2\right]$. Then the bias in the policy gradient from using $v_\theta$ instead of $V$ is upper bounded as:
+  $$\|\Delta\varphi - \widehat{\Delta\varphi}\|_2^2 \;\le\; 2\gamma^2\,\mathcal{E}(\mathbf{e})\,\mathcal{I}(\varphi) \;\le\; 2\gamma\,E(\mathbf{e})\,\mathcal{I}(\varphi).$$
+\end{proposition}
+
+The Bellman-Smoothed value error from \cite{tang2023towards} is given by:
+\begin{equation}
+  E \doteq  \|\bm{V} - \bm{v}\|_S^2 = \bm{e}^\intercal A \bm{e} = \bm{e}^\intercal S \bm{e}. \label{eq:E}
+\end{equation}
+Since $S$ is positive definite, $E \geq 0$, with equality when the value error is zero at all states where $\bm{\mu}(s) >0$. We study gradient descent on $E$, which makes the following update:
+\begin{align}
+  \bm{\theta} &\xleftarrow{E} \bm{\theta} + \alpha  J^\intercal S \bm{e} \label{eq:E_update_expected}
+\end{align}
+\begin{proposition} \label{prop:td_vs_E_update}
+  The expected update due to gradient descent on $E$ is equal to the expected update due to TD learning, less $J^\intercal K \bm{e}$, where $K = \frac{1}{2}(A - A^\intercal)$ is the skew-symmetric component of $A$.
+\end{proposition}
+\begin{proof}
+  \begin{align}
+    J^\intercal S \bm{e} =  J^\intercal (A-K) \bm{e} = J^\intercal A\bm{e} - J^\intercal K \bm{e}
+  \end{align}
+\end{proof}
+
+Since the Bellman-Smoothed Value Error is the $S$-weighted norm of the value error vector, $E$ can be treated as a squared error. It is convex in $\bm{v}$, and minimized when the value error is zero at all visited states. Under typical assumptions gradient descent can be shown to converge to a local minimum of $E$ (as in supervised learning). In contrast, exact TD learning may not converge. Moreover, its fixed points may have positive value error \cite{Tsitsiklis1997Analysis}. This is due to the skew-symmetric component $K$ in the TD update. A TD fixed point can have non-zero value error if $J^\intercal S \bm{e} = - J^\intercal K \bm{e}$.  The presence of $K$ also implies that the $TD$-Learning update \eqref{eq:td_update_expected_A} can increase the value error $E$, possibly leading to divergence [TODO: prove]. \citep{tang2023towards} showed that when the Markov Chain is reversible ($DP = (DP)^\intercal$), TD learning is equivalent to gradient descent on $E$.\footnote{In the reversible case $A$ is symmetric and $\bm{e}^\intercal K \bm{e}$ equals zero.} However, in practical RL, the MDP is rarely reversible.
+
+Despite these theoretical limitations, on-policy TD learning is popular. For one, the sampled update (e.g. the Monte Carlo estimator of \eqref{eq:td_update_expected}) has low variance due to only incorporating one-step noise. Secondly, with tabular and linear function approximators, the TD-fixed point and the model-based solution are the same -- a fact known as the certainty equivalence principle (\citep{sutton_td}, \citep{parr2008analysis}). Third, TD-learning ascribes similar values to neighboring states, while Monte Carlo treats each state as disconnected.
+
+As discussed later, $E$-minimization smooths the value function in a similar manner to TD learning, while remaining a safer optimization target. In the next section, we present empirical evidence that the exact version of E minimization compares favorably to exact TD and exact MC. Additionally, we present a form of $E$ that can be sampled, with variance lying exactly between that of TD and MC.
+
+\textbf{Experiment: Comparing Expected Versions of the Algorithms}
+We find empirically that TD learning performs worse than $E$ minimzation when the Markov Chain has a significant skew-symmetric component. We study the behavior of $E$ and $\mathcal{L}_{TD}$ and on nine environments, which are small enough to solve exactly.
+
+\begin{itemize}
+  \item \textbf{Four Rooms (Sparse)}: 104 states (105 including terminal). A classic sparse reward navigation task on a $13 \times 13$ grid with 104 traversable cells partitioned into four rooms. The state representation is a grid, and a CNN is used for the value network.
+  \item \textbf{Four Rooms + Mines (Sparse and Dense)}: Adds mines which terminate the agent's life. Dense versions of navigation tasks use potential-based reward shaping based on distance to the goal.
+  \item \textbf{Eight Rooms (Sparse and Dense)}: 210 states (211 including terminal). An extended navigation task on a $25 \times 13$ grid with eight rooms.
+  \item \textbf{Mountain Car (Sparse and Dense)}: A continuous state space (discreteized for tabular solvers). Dense rewards are obtained with potential (height)-based reward shaping.
+  \item \textbf{Space Invaders}: 1,974 states (1,975 including terminal). A tabular 3-alien shielded-fleet version of Space Invaders on a $7 \times 6$ grid, with endless waves and termination only on death.
+  \item \textbf{Whirlpool}: 105 states (105 including terminal). A gridworld using the same visual state representation as Four Rooms. The agent starts in the outermost part of the grid, and must navigate to the center of the whirlpool. A strong force pushes the agent clockwise, in the sense that the agent's action succeeds only 10\% of the time, and 90\% of the time the agent is pushed clockwise.
+\end{itemize}
+As we shall see, Whirlpool, Space Invaders, and Mountain Car all have strong skew-symmetry. Informally, these MDPs are far from reversible. A reversible MDP has the same probability flow transitioning ``forward'' from $s \rightarrow s'$ as it does transitioning ``backward'' from $s' \rightarrow s$. In skew-symmetric MDPs, either the dynamics move only forward, or a strong asymmetric force acts on the agent (e.g. gravity in Mountain Car).
+
+The above environments are small enough that we can exactly compute the TD update \eqref{eq:td_update_expected}, the MSE loss \eqref{eq:mc_loss}, and Bellman-Smoothed Value Error \eqref{eq:E}. This removes any noise in the updates. We use deep value function approximation, using a CNN on visual tasks and a MLP on Mountain Car. The only randomness across runs is from neural network initialization. Hyperparamters can be found in the Appendix [TODO: put in hypers].
+% e train a policy with PPO \cite{schulman2017proximal}, and then, holding it fixed, train a neural network.
+We first consider fixed policy evaluation. For each algorithm, we train a neural network to estimate the value of the uniform random policy. We denote the size of the final hidden layer by $k$, and try $k=8$ and $k=64$ to understand the impact of the capacity of the network. Since the Markov Chain is fixed, we can compute its skew-symmetry as the ratio of $\|K\|$ to $\|S\|$. For a reversible Markov Chain, $\|K\|$ will be zero. We plot this skew-symmetry measure against the relative error -- the average MSE during learning for $E$ relative to $TD$. A lower relative error means $E$ performed better. Note that we use the on-policy MSE, which is the typical objective in policy evaluation, though neither algorithm minimizes it directly.
+
+Figure \ref{fig:alignment_vs_skew_symmetry} shows that, as Proposition \ref{prop:td_vs_E_update} suggests, when $K$ is small compared to $S$, $E$ minimization and $TD$ have the same MSE during learning. This is because their learning dynamics are almost the same, as Proposition \ref{prop:td_vs_E_update} suggests. However, as the environment becomes more skew-symmetric, TD learning's performance declines relative to $E$ minimization.
+
+% ----------------------------------------------------------------
+% Figure: Alignment
+% ----------------------------------------------------------------
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/skew_symmetry_vs_e0_td0_scatter.pdf}
+  \caption{\textbf{Alignmnent vs. Skew Symmetry}  Environments charted by their alignment based on the ratio of the norm of $K$ to the norm of $S$ and the relative performance of exact TD vs. exact E-Minimization $\frac{\text{AUC}(MSE_E)}{\text{AUC}(MSE_{TD})}$. The negative slope captures the fact that in more skew-symmetric environments, $E$ has better value learning. 10 seeds.}
+  \label{fig:alignment_vs_skew_symmetry}
+\end{figure*}
+% ----------------------------------------------------------------
+% End Figure
+% ----------------------------------------------------------------
+
+While the MSE is the de-facto objective for fixed policy evaluation, the goal of policy evaluation is policy improvement. We run the three algorithms to evaluate the uniform random policy. In addition to TD and $E$-minimzation, we also consider \textbf{Exact Monte Carlo} (MC), which is the minimzation of $\mathcal{L}_{MC}$ directly by fitting the true value function in a supervised fashion. Despite the name ``Monte Carlo'', the exact MC update has no noise besides random neural network initialization.
+
+\begin{table*}[tbp]
+  \centering
+  \begin{tabular}{lrrrrr}
+    \toprule
+    \textbf{Algorithm} & \textbf{MSE (AUC)} & \textbf{MSE (Final)} & \textbf{Advantage Acc.} & \textbf{Value of Greedy Policy} \\
+    \midrule
+    TD & (0.0/9) [0w+0t] & (0.3/9) [0w+1t] & (0.0/9) [0w+0t] &  (2.0/9) [2w+0t]  \\
+    MSE Minimization & \textbf{ (4.5/9) [4w+1t]} & \textbf{ (7.3/9) [7w+1t]} &  (3.0/9) [2w+2t] &  (3.0/9) [2w+2t] \\
+    E Minimization & \textbf{ (4.5/9) [4w+1t]} &  (1.3/9) [1w+1t] & \textbf{ (6.0/9) [5w+2t]} & \textbf{ (4.0/9) [3w+2t]} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Win Rate of TD, MC, and E minimization across several metrics: The AUC and final MSE as well as two measures of policy improvement: (1) the cosine similarity between the learned and true advantage functions, and (2) the value of the greedy policy at the start state. For each environment, an algorithm is a winner if it performs best on a certain metric. Ties occur when no single algorithm was statistically significantly best, and are split evenly. Thus $1.5/9$ indicates that the algorithm won outright on exactly one environment and tied on another.}   \label{tab:table4_env_win_rate_triad_k64}
+\end{table*}
+
+Results are shown in Table \ref{tab:table4_env_win_rate_triad_k64}. Exact MC usually obtains the best MSE by the end of learning, which makes sense as the MSE is its learning objective. We note that $E$-minimization learns the value function quickly -- as measured by the training AUC of the MSE. We also consider two metrics designed to inform us of the quality of the learned value function for the purposes of policy improvement. Metric one is the start-state value of the greedy policy on the learned value function. This is the average return that would be obtained following the geredy policy. Metric one measures the strength of the policy due to a single round of approximate policy iteration. Metric two measures the quality of the policy gradient: the policy gradient can be shifted or scaled by a constant without affecting the policy update. As such, we measure the cosine-similarity, or normalized dot product, of estimated advantage and true advantage (the advantage is tread as a vector in state-action space). Since we learn value functions, we compute the estimated advantage as $\bm{a} =\bm{r} + \gamma P \bm{V}$. We observe that by both of these metrics, exact $E$-minimization learns a value function that is better for policy improvement.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/standardized_performance_learning_curves.pdf}
+  \caption{\textbf{Exact PPO.} Learning curves for no-sampling PPO with the critic due to exact TD, MC, or $E$-minimization. 10 seeds.}
+  \label{fig:exact_ppo}
+\end{figure*}
+
+\textbf{Expected PPO.} To see if these results carry over to policy optimization, we implement a no-sampling version of PPO, with a critic is due to exact E, exact TD, or exact MC. The policy is paramterized by an actor network with the same architecture as the critic, without parameter sharing between actor and critic. We use a constant learning rate for the actor, but tune the critic learning rate for each algorithm. Results for the best tuned setting are shown in Figure \ref{fig:exact_ppo}. Unlike the fixed policy evaluation task, PPO updates both the actor and critic at each round. This means that the learning algorithm must be able to evaluate a new policy quickly, with transfer between policies. We see that TD learning struggles with sparse rewards (see EightRooms Sparse and Dense), possibly because it would require more iterations to propagate value through the state space. However, TD also struggles with dense, skew-symmetric tasks like Dense Mountain Car and Space Invaders.
+
+\section{Sampling (version 1) }
+
+\begin{proposition}
+  The Bellman-Smoothed Value Error is equal to the
+  $D$-weighted inner product of the value error and the TD-error.
+  \begin{align}
+    E = \bm{e}^\intercal D \bm{\delta} = \mathbb{E}_{s \sim \mu} \bm{\delta}_s \bm{e}_s
+  \end{align}
+\end{proposition}
+
+\begin{theorem}[Gradient of $E$]
+  The gradient of $E$ with respect to value function parameters $\theta$ is:
+  \begin{align}
+    \nabla E = \mathbb{E}_{s} \big[ \underbrace{\gamma \mathbb{E}_{s'|s} [\nabla \bm{v}_{s'}]\bm{e}_s }_{(A)} - \nabla \bm{v}_s (\bm{e}_s + \bm{\delta}_s) \big]
+  \end{align}
+\end{theorem}
+Since $\bm{e}_s = \mathbb{E}_{\tau |s} [G_\tau - \bm{v}_s]$, the first term can be rewritten as a product of expectations. Letting $\tau = (s,r, s',\dots)$, we have:
+\begin{equation}
+  (A) = \gamma \mathbb{E}_{\tau|s} [\nabla \bm{v}_{s'}] \cdot \mathbb{E}_{\tau |s} [G_\tau - \bm{v}_s].
+\end{equation}
+By the definition of covariance, $\mathbf{Cov}(X,Y) = \mathbb{E}(X,Y) -  \mathbb{E}[X]\mathbb{E}[Y]$, this product of expectations can be rewritten as:
+\begin{align}
+  (A) = \gamma \mathbb{E}_{\tau|s} [\nabla \bm{v}_{s'} (G_\tau - \bm{v}_s)] - \mathbf{Cov}_{\tau|s}(\nabla \bm{v}_s', G_\tau.)
+\end{align}
+To obtain a sample of $\nabla E$, one can sample $s \sim \mu(s)$ by collecting trajectories on policy. Using the same trajectory $\tau|s$ compute $G_\tau$ and $\nabla \bm{v}_{s'}$ would bias the gradient estimate by $\mathbf{Cov}_{\tau|s}(\nabla \bm{v}_s', G_\tau)$. However, if, at each state $s \in \tau$, an independent draw of $s' \notin \tau$ was used to $\mathbb{E}_{s'|s} [\nabla \bm{v}_{s'}]$, then the covariance is zero. That is, we can sample $\tau_1 = (s_1, r_1, s_1',r'_1, \dots)$ and a separate $s_2' \ | \ s_1$ to obtain an unbiased estimate of $\nabla E$, with
+\begin{align}
+  (A) =&  \mathbb{E}_{s_1} \big[ \gamma \mathbb{E}_{s'_2|s_1} [\nabla \bm{v}_{s'_2}] \cdot \mathbb{E}_{\tau_1 |s_1} [G_{\tau_1} - \bm{v}_{s_1}]  \big]
+\end{align}
+\subsection{Avoiding Environment Double Sampling in Deterministic Environments}
+Sampling the environment twice may be prohibitive in some settings. The next few sections detail how to avoid doing so. The first discussed case is deterministic environments, where the transition $s' = f(s,a)$ and reward $r = R(s,a)$ are deterministic functions of $(s,a)$.
+
+Note that under a stochastic policy $\pi(a \mid s)$, the next state $s'$ is still random, so estimating $\nabla E$ for a state-value function $\bm{v}_s$ still requires querying the environment twice from $s$ (once for each sampled action). However, we can avoid environment double sampling altogether by instead using an action-value function $\bm{q}_{s,a}$. Defining $\bm{e}_{s,a} = \mathbb{E}_{\tau \mid s,a}[G_\tau - \bm{q}_{s,a}]$ and $\bm{\delta}_{s,a} = \mathbb{E}_{r, s', a' \mid s,a}[r + \gamma \bm{q}_{s',a'} - \bm{q}_{s,a}]$, the Bellman-Smoothed Value Error for $Q$ is
+\begin{align}
+  E_Q = \bm{e}^\intercal D \bm{\delta} = \mathbb{E}_{s,a \sim \mu}[\bm{\delta}_{s,a}\bm{e}_{s,a}],
+\end{align}
+and it has gradient
+\begin{align}
+  \nabla E_Q = \mathbb{E}_{s,a}\big[\underbrace{\gamma\,\mathbb{E}_{s',a' \mid s,a}[\nabla \bm{q}_{s',a'}]\,\bm{e}_{s,a}}_{(A_Q)} - \nabla \bm{q}_{s,a}(\bm{e}_{s,a} + \bm{\delta}_{s,a})\big].
+\end{align}
+Because $s'$ is deterministic given $(s,a)$, the inner expectation in $(A_Q)$ reduces to an expectation solely over the next action $a' \sim \pi(\cdot \mid s')$. If we can estimate expectations of the form $\mathbb{E}_{a' \sim \pi(s')}
+$, eliminating this covariance no longer requires resetting or re-sampling the environment. Given $(s_1, a_1)$ from a single trajectory, the next state $s'_1$ is already fixed, so we need only draw an independent next action $a'_2 \sim \pi(\cdot \mid s'_1)$ directly from the policy. Even better, we can compute $\mathbb{E}_{a' \sim \pi(\cdot \mid s'_1)}[\nabla \bm{q}_{s'_1,a'}]$ analytically in discrete action spaces.
+
+We use this formulation to learn on deterministic environments like BRAX without sampling the twice.
+
+\subsection{Avoiding Double Sampling in Stochastic Environments}
+In the case where the environment is stochastic and double sampling is not possible, we instead propose using an auxiliary value network $v_{\text{aux}}$. While $v_{\text{aux}}$ could be substituted directly into the bilinear gradient $\nabla E$ to remove the covariance bias, doing so leaves unscaled Monte Carlo error terms in the update. To keep the variance low—and obtain a clean sum-of-squares surrogate loss—we first rewrite $E$ in its Dirichlet energy form under the stationary distribution $\bm{\mu}$.
+
+% \begin{theorem} \label{thm:sampledE}
+%   If $\bm{\mu}$ is the stationary distribution ($\bm{\mu}^\intercal P = \bm{\mu}$), the Bellman-Smoothed Value Error decomposes as $E = (1-\gamma) \|\bm{e}\|_D^2 + \gamma \mathcal{E}$, where
+%   \begin{align}
+%     \mathcal{E}
+%     &= \frac{1}{2} \sum_{ij}\mu_i p_{ij} (e_i - e_j)^2 \label{def:energy} \\
+%     &= \frac{1}{2} \sum_{ij}\mu_i p_{ij} \big(\hat{\delta}_i + (1-\gamma)e_j\big)^2, \label{eq:energytdform}
+%   \end{align}
+%   with $\hat{\delta}_i = r_i + \gamma v(s_j) - v(s_i)$.
+% \end{theorem}
+
+% Equation \ref{eq:energytdform} emphasizes that the energy $\mathcal{E}$ is the sum of
+% squared terms, each of which can be estimated on-policy.
+% Each squared term is the sum of the sampled TD error and \textit{next state} Monte-Carlo error. Notice that the total weight on Monte-Carlo terms is $O((1-\gamma)^{-1})$, reducing their variance.
+
+% One can obtain an unbiased sample of $e_i$ using the empirical return $G_i \doteq \sum_{t\geq 0} \gamma^t r_t$.
+
+% \textbf{Gradient of the Energy}
+% Recall that $\bm{e}$ depends on $\theta$, with $\nabla \bm{e} = -\nabla v_\theta$. The gradient of the energy can be written as the sum of many terms, weighted by the frequency under $\bm{\mu}$:
+% \begin{align}
+%   \nabla \mathcal{E} &=  \mu_i \nabla \frac{1}{2}\sum_{i} \sum_jp_{ij}
+%   (e_i - e_j)^2  \nonumber
+% \end{align}
+% Further examining each term $i$:
+% \begin{align}
+%   \nabla \mathcal{E}_i  &=  \frac{1}{2} \sum_jp_{ij} \nabla(e_i - e_j)^2 \nonumber \\
+%   &=   \sum_jp_{ij}
+%   (e_i - e_j)\nabla(e_i - e_j) \nonumber\\
+%   &=    \sum_jp_{ij}
+%   (e_i - e_j) (\nabla v_\theta(s_j) -\nabla v_\theta(s_i)) \nonumber \\
+%   &=    \underbrace{\sum_jp_{ij}
+%   (e_i - e_j) \nabla v_\theta(s_j)}_{\text{term } (1)} \nonumber \\ & \qquad - \underbrace{\sum_jp_{ij}
+%   (e_i - e_j) \nabla v_\theta(s_i) }_{\text{term } (2)} \\
+%   &=  \mathbb{E}_{j \sim P_i} \big[
+%     \underbrace{(e_i - e_j) \nabla v_\theta(s_j)}_{\text{term } (1)} - \underbrace{
+%   (e_i - e_j) \nabla v_\theta(s_i) }_{\text{term } (2)} \big]
+% \end{align}
+% This decomposition splits the gradient into terms depending on the current state (Term (2)), and those depending on \textbf{expected} gradient at the next state (Term (1)). We call Term (2) the \textit{forward term}. It can be rewritten using the identity $\bm{\delta} = \bm{e} - \gamma P \bm{e}$ as:
+% \begin{align}
+%   \text{Term } (2) &= \nabla_\theta v_\theta(s_i) [\delta_i - (1-\gamma) \sum_j p_{ij} e_j].
+% \end{align}
+% Note that Term (2) resembles TD learning plus another Monte-Carlo like term. In matrix form, it is written as
+% \begin{align}-J^\intercal D(I-P)\bm{e} = -J^\intercal D \bm{\delta } + (1-\gamma) J^\intercal D P \bm{e}
+% \end{align}
+% The cross term adjusts the prediction at $s_i$ so that its error matches the expected future error $P\bm{e}$. Term (2) can be estimated with $\hat{e}_t = G_t - v_t$ and the empirical Bellman error $\hat{\delta}_t$, with no bias.
+
+% \textbf{Biased sampling of the next-state term}
+% We call Term (1) the \textit{backward term}, since the value gradient is evaluated at the next state's predicted value. Estimating $e_i$ with Monte Carlo sampling obtains a biased estimate of Term (1). To see this, we decompose it as follows:
+% \begin{align}
+%   \text{Term } (1) &= \nonumber \\  &\underbrace{e_i\sum_jp_{ij}
+%   \nabla_\theta v_\theta(s_j)}_{\text{biased}} - \sum_jp_{ij}
+%   e_j\nabla_\theta  v_\theta(s_j) \label{eq:term1}
+% \end{align}
+% The issue is that the empirical (Monte Carlo) error $\hat{e}_i = G_i - v_\theta(s_i)$ depends on the sample of $s_j  \sim P(s_j | s_i)$. In expectation, this gives $e_i = \mathbb{E}_{G_j}[r_i + \gamma G_j - v_\theta(s_i) \mid s_i]$. Thus, the first term in Equation \ref{eq:term1} is a product of expectations $\mathbb{E}_{G_j}[\hat{e}_i]\mathbb{E}_{s_j}[\nabla_\theta v_\theta(s_j)] \neq e_i \mathbb{E}_{s_j}[\nabla_\theta v_\theta(s_j)]$. This is reminiscent of the classic Double Sampling problem due to Bellman Error Minimization, where the product of expectations $\mathbb{E}_{s_j}[v_\theta(s_j)]\mathbb{E}_{s_j}[\nabla v_\theta(s_j)]$ appears.
+
+% \textbf{Resolving the Double Sampling Issue}
+% To resolve this without requiring two independent transitions from $s_i$, we introduce an auxiliary value network $v_{\text{aux}}$ trained on $T$-step Monte Carlo returns $G_i^T$ to estimate $V$, and define the proxy error $e_{\text{aux}}(s) \doteq v_{\text{aux}}(s) - v_\theta(s)$. We use $v_{\text{aux}}$ in \textbf{Term (1) only}, continuing to use $\hat{e}_i$ in all other terms. The final gradient estimate we use is:
+
+% \begin{align}
+%   \hat{g}_i &= \quad \underbrace{-2(1-\gamma)\hat{e}_i \nabla_\theta v_i}_{\text{weighted MC}} \nonumber \\
+%   &+ \quad \underbrace{\gamma \big(e_{\text{aux},i} - e_{\text{aux},j}\big)\nabla_\theta v_j}_{\text{Term (1)}} \nonumber \\
+%   &- \quad \underbrace{\gamma \big(\hat{e}_i - \hat{e}_j\big)\nabla_\theta v_i}_{\text{Term (2)}}, \label{eq:full_sample_grad}
+% \end{align}
+
+% This gradient corresponds to the following loss:
+% $$\boxed{l_i(\theta) = (1-\gamma)\hat{e}_i^2 + \frac{\gamma}{2}\Big(\hat{e}_i - \text{sg}(\hat{e}_j)\Big)^2 + \frac{\gamma}{2}\Big(\text{sg}(e_{\text{aux},i}) - e_{\text{aux},j}\Big)^2}$$
+
+% Note that without Term (1), this gradient would be due to a mix of Monte Carlo and TD learning. We test this as an ablation, calling it \textit{forward only} since it zeros out the backward term.
+
+% \begin{align}
+%   \hat{g}_{\text{forward-only}, i} &= -\big[2(1-\gamma)\hat{e}_i   +\gamma \big(\hat{\delta}_i - (1-\gamma)\hat{e}_j\big)\big]\nabla_\theta v_i \nonumber
+% \end{align}
+
+% % Although Monte Carlo returns are used, they are always multiplied by $(1-\gamma)$, shrinking their magnitude and variance.
+% % Since $\mathrm{Var}(G^T) = \mathcal{O}\big((1-\gamma)^{-2}\big)$, scaling by $(1-\gamma)$ yields $\mathrm{Var}\big((1-\gamma)\hat{e}\big) = \mathcal{O}(1)$, independent of the horizon.
+
+% We empirically evaluate $v_{\text{aux}}$, Forward-Only, and naive sampling in Section~\ref{sec:experiments}.
+
+% \section{$E(\lambda)$}
+% The TD($\lambda$) algorithm \cite{sutton_td} interpolates between one-step-bootstrapping ($\lambda=0$) and Monte Carlo value learning $(\lambda \rightarrow 1)$. The Bellman-Smoothed value error be extended naturally in the same way:
+% \begin{defn}
+%   The $\lambda$-Bellman Smoothed value error generalizes $E$, and is defined as follows.
+%   \begin{equation}
+%     E(\lambda) \doteq \frac{1}{2}\bm{e}^\intercal A(I-\gamma \lambda)^{-1} \bm{e}
+%   \end{equation}
+% \end{defn}
+% \begin{theorem} \label{thm:td_lambda_E_lambda}
+%   In expectation, when sampling states from $\mu$, the TD($\lambda$) update is:
+%   \begin{equation}
+%     \bm{\theta} \leftarrow \bm{\theta} - \frac{1}{2}\alpha\big[  \nabla_\theta E(\lambda) - J_{\theta}^\intercal K_\lambda e \big] \label{eq:td_lambda_update_expected}
+%   \end{equation}
+%   Where $K_\lambda$ is the skew-symmetric component of $A(I-\gamma \lambda)^{-1}$.
+% \end{theorem}
+% We can obtain a sampling form of $E(\lambda)$ by defining a row-stochastic transition matrix $P_\lambda \doteq (I-\gamma \lambda) P (I-\gamma \lambda)^{-1}$. Since $P_\lambda$ and $P$ have the same stationary distribution, we can write:
+% \begin{theorem} \label{thm:sampling_form_E_lambda}
+%   Define an effective discount rate $\tilde{\gamma} = \frac{\gamma(1 - \lambda)}{1 - \gamma \lambda}$. Note that $\lim_{\lambda \rightarrow 1}\tilde{\gamma}=0$. If $\bm{\mu}$ is the stationary distribution, then $E(\lambda)$ can be written as:
+%   \begin{align}
+%     E(\lambda) &= (1 - \tilde{\gamma}) \Vert{}\bm{e}\Vert{}_D^2 + \frac{\tilde{\gamma}}{2} \sum_{i,j} \mu_i [P_\lambda]_{ij} (e_i - e_j)^2
+%   \end{align}
+% \end{theorem}
+
+% Taken together, theorems \ref{thm:td_lambda_E_lambda} and \ref{thm:sampling_form_E_lambda} emphasize that increasing $\lambda$ has two effects:
+% \begin{enumerate}
+%   \item \textbf{Anchor weighting:} Increases the weight on the MSE term $(1-\tilde{\gamma})\|\bm{e}\|_D^2$.
+%   \item \textbf{Smoothing reach:} Increases how far along a trajectory the energy term considers.
+% \end{enumerate}
+
+% \subsection{Sampling $E(\lambda)$}
+% We consider sampling $E(\lambda)$ using an auxiliary value network -- just as we did in the prior section. To sample from $P_\lambda$, we use the fact that $P_\lambda$ is a geometric mixture of multi-step distributions. Writing $P_\lambda$ in the following form shows that it weights each $m$-step transition matrix $P^m$ with weight $(1-\gamma\lambda_(\gamma \lambda)^m$. This corresponds to the expected value of $P^m$ where the jump length $m$ is due to a geometric distribution $\mathbb{E}[m] = \frac{1}{1-\gamma \lambda}$. This mirrors the alternative view of discounting based a modified undiscounted MDP that terminates with probability $1-\gamma$ every step.
+
+%   \[
+%     \begin{aligned}
+%       P_\lambda
+%       &=\sum_{m=1}^{\infty}
+%       (1-\gamma\lambda)(\gamma\lambda)^{m-1}P^m.
+%     \end{aligned}
+%   \]
+
+%   Based on this, a Monte Carlo estimator for $\mathbb{E}_{i\sim\mu,\,j\sim P_\lambda(i,\cdot)}
+%   \left[(e_i-e_j)^2\right]$ can be obtained by sampling state $i \sim \bm{\mu}$ and jump length $m \sim \text{Geom}(1-\gamma \lambda)$, letting $j$ be the state reached after $m$ steps. This allows one to sample $E(\lambda)$ from on-policy rollouts, maintaining backward differentiability through $v(s_j)$. This geometric jump perspective, where $\mathbb{E}[m] = \frac{1}{1-\lambda \gamma}$, tangibly demonstrates how the smoothing radius grows with $\lambda$.
+
+%   In practice, fixed-length rollouts ($T=128$ or $256$) can end before a sampled jump $m$ completes, especially at large $\lambda$. We handle out-of-horizon jumps either by dropping the critic update at that step or by falling back to the Monte Carlo return term; both are evaluated in Section~\ref{sec:diagnostics}.
+
+\paragraph{Exact-Scan (Analytic) $E(\lambda)$.}
+When minibatching based on multi-step trajectories, we can estimate the gradient directly for each state along the trajectory, similarly to  $\mathrm{TDRC}(\lambda)$ \citep{Ghiassian2020Gradient}. $\nabla_\theta E(\lambda) = -J^\intercal S_\lambda \bm{e} = -\frac{1}{2}J^\intercal(A_\lambda + A_\lambda^\intercal)\bm{e}$ in $O(T)$ time using two linear scans. First, since $A_\lambda \bm{e} = D L \bm{\delta}$ with $L = \sum_{k=0}^\infty (\gamma\lambda)^k P^k$, the forward component $J^\intercal A_\lambda \bm{e} = J^\intercal D L \bm{\delta}$ is the expected $\mathrm{TD}(\lambda)$ update; along a trajectory, $(L\bm{\delta})_t$ is estimated by the standard reverse scan $\delta_t^\lambda = \hat{\delta}_t + \gamma\lambda\,\delta_{t+1}^\lambda$, giving gradient $-\delta_t^\lambda \nabla v_\theta(s_t)$. Second, the adjoint component $A_\lambda^\intercal = (I - c_\lambda P_\lambda^\intercal)D$ acts backward in time via $c_\lambda P_\lambda^\intercal = \gamma(1-\lambda)L^\intercal P^\intercal = \gamma(1-\lambda)\sum_{k=0}^\infty (\gamma\lambda)^k (P^\intercal)^{k+1}$, weighting each predecessor state $s_t$ ($t < u$) of $s_u$ by $\gamma(1-\lambda)(\gamma\lambda)^{u-t-1}$. Substituting $e_{\aux}$ to remove double-sampling bias yields an $O(T)$ forward eligibility-style scan (reset at episode boundaries):
+\begin{equation*}
+  B_u = e_{\aux}(s_{u-1}) + \gamma\lambda B_{u-1}, \qquad W_u = 1 + \gamma\lambda W_{u-1},
+\end{equation*}
+which estimates the backward smoothing term $\frac{c_\lambda}{2} J^\intercal(P_\lambda^\intercal D - D)\bm{e}$ directly as $\frac{\gamma(1-\lambda)}{2}(B_u - W_u\,e_{\aux}(s_u))\nabla v_\theta(s_u)$. This exact-scan variant eliminates jump-sampling variance and enables a matched comparison against $\mathrm{TDRC}(\lambda)$ under trajectory-level minibatching.
+
+% \paragraph{Stochastic Gradient Estimator and Expected Dynamics.}
+% Combining the Monte Carlo objective $(1-\gamma)\|e\|_D^2$ with the smoothness energy $\gamma \mathcal{E}$, where Term (1) uses $e_{\text{aux}}(s) \doteq v_{\text{aux}}(s) - v_\theta(s)$ and Term (2) uses the decomposition of Equation~(24), yields the per-transition stochastic gradient estimator $\hat{g}_i$ for transition $(s_i, r_i, s_j)$ and return $G_i^T$:
+% \begin{align}
+%     \hat{g}_i &= -2(1-\gamma)\hat{e}_i \nabla_\theta v_i
+%     + \gamma \big(e_{\text{aux},i} - e_{\text{aux},j}\big)\nabla_\theta v_j \nonumber \\
+%     &\quad - \gamma \big(\hat{\delta}_i - (1-\gamma)\hat{e}_j\big)\nabla_\theta v_i, \label{eq:full_sample_grad}
+% \end{align}
+% where $v_i \equiv v_\theta(s_i)$, $\hat{\delta}_i = r_i + \gamma v_j - v_i$ is the 1-step TD error, $\hat{e}_i = G_i^T - v_i$, and $\hat{e}_j = G_j^T - v_j$.
+% Crucially, every Monte Carlo return $\hat{e}_i$ and $\hat{e}_j$ is multiplied by $(1-\gamma)$.
+% Since $\mathrm{Var}(G^T) = \mathcal{O}\big((1-\gamma)^{-2}\big)$, scaling by $(1-\gamma)$ yields $\mathrm{Var}\big((1-\gamma)\hat{e}\big) = \mathcal{O}(1)$, independent of the horizon.
+
+% To analyze the expected gradient and fixed point, let $\epsilon_{\text{aux}}(s) \doteq v_{\text{aux}}(s) - V(s)$ denote the auxiliary approximation error, yielding the decomposition $e_{\text{aux}} = e + \epsilon_{\text{aux}}$.
+% Assuming $T$ is sufficiently large that truncation bias is negligible ($\mathbb{E}[\hat{e}_i \mid s_i] = e_i$ and $\mathbb{E}[\hat{\delta}_i \mid s_i] = \delta_i = [(I-\gamma P)e]_i$), taking the expectation over $s_i \sim \mu$ and $s_j \sim P(\cdot \mid s_i)$ gives:
+% \begin{align}
+%     \mathbb{E}[\hat{g}_i] &= -2(1-\gamma)J^\top D e + \gamma J^\top (P^\top - I) D e_{\text{aux}} - \gamma J^\top D (I - P) e \nonumber \\
+%     &= -2 J^\top \underbrace{\left(D - \frac{\gamma}{2}(DP + P^\top D)\right)}_{S} e + \gamma J^\top (P^\top - I) D \epsilon_{\text{aux}} \nonumber \\
+%     &= \nabla_\theta E + \gamma J^\top (P^\top - I) D \epsilon_{\text{aux}}. \label{eq:expected_grad_bias}
+% \end{align}
+% Equation~\eqref{eq:expected_grad_bias} reveals three key properties:
+% \begin{enumerate}
+%     \item \textbf{Preservation of Symmetric Operator $S$:} Because $e_{\text{aux}}(s_i) - e_{\text{aux}}(s_j)$ contains the exact difference of $v_\theta$, the matrix multiplying $e$ remains the exact symmetric positive-definite matrix $-2 J^\top S$, retaining stability guarantees regardless of inaccuracies in $v_{\text{aux}}$.
+%     \item \textbf{Consistency under Unbiased Auxiliary Regression:} If $v_{\text{aux}}$ converges to the MC regression optimum where $J^\top D \epsilon_{\text{aux}} = 0$, the bias reduces to $\gamma J^\top P^\top D \epsilon_{\text{aux}}$, vanishing as $\epsilon_{\text{aux}} \to 0$.
+%     \item \textbf{Difference-Filtering of Auxiliary Error:} Because $\epsilon_{\text{aux}}$ is multiplied by $(P^\top - I)D$, any constant offset or smooth error across transitions ($\epsilon_{\text{aux}}(s_i) \approx \epsilon_{\text{aux}}(s_j)$) is automatically cancelled out.
+% \end{enumerate}
+
+\section{Experiments}
+\label{sec:experiments}
+
+We evaluate Bellman-smoothed value regression ($E$-minimization) across continuous-control (Brax) and discrete/low-dimensional (Gymnax) deep RL benchmarks, followed by targeted ablations and tabular gradient-alignment diagnostics.
+
+\subsection{Global PPO Comparison: $E(\lambda)$ ($v_{\text{aux}}$), $\mathrm{TD}(\lambda)$, and $Q$-PPO $E(0)$}
+\label{sec:q_ppo_vs_baselines}
+
+We first compare three critic formulations on 10 continuous-control Brax environments under a unified PPO baseline, contrasting $V$-network critics with an action-value ($Q$-network) formulation:
+\begin{enumerate}
+  \item \textbf{$\mathrm{TD}(\lambda)$ (PPO Fitted, $V$-net)}: Standard fitted state-value critic $V_\theta(s)$ trained with $\lambda$-returns ($\lambda = 0.8$).
+  \item \textbf{Q-PPO $E(0)$ (Bilinear+Hybrid, $Q$-net)}: An action-value critic $Q_\theta(s,a)$ trained with the unbiased bilinear $E(0)$ loss $\frac{1}{2}\mathbb{E}[(G_t - Q_\theta(s_t, a_t))\,\delta_t]$, where $G_t$ is computed from the applied action and $\delta_t = r_t + \gamma \bar{Q}_\theta(s_{t+1}, a'_{2..K}) - Q_\theta(s_t, a_t)$ uses $K-1$ independent probe actions $a'_{2..K} \sim \pi(\cdot \mid s_{t+1})$ ($K=2$ by default). Because Brax transitions are deterministic, this estimator is unbiased without $v_{\text{aux}}$. Actor advantages use hybrid GAE over the $K$ sampled actions.
+  \item \textbf{$E(\lambda)$ ($v_{\text{aux}}$ PPO, $V$-net)}: A state-value critic $V_\theta(s)$ trained with geometric-jump $E(\lambda)$ ($\lambda=0.8$) and debiased via an auxiliary value network $v_{\text{aux}}$.
+\end{enumerate}
+For each method, we evaluate both the shared PPO default hyperparameters and tuned configurations obtained via coordinate search over actor/critic learning rates, update epochs, GAE $\lambda$, entropy coefficient, and $K$ (for Q-PPO).
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Global Comparison on Brax PPO (AUC Return, Mean $\pm$ SEM).} Comparison of $\mathrm{TD}(\lambda)$ (PPO Fitted), Q-PPO $E(0)$ (Bilinear+Hybrid), and $E(\lambda)$ ($v_{\text{aux}}$ PPO) at default and tuned hyperparameters across 10 Brax environments. Note that $E(\lambda)$ ($v_{\text{aux}}$ PPO) (Tuned) uses a single global critic learning rate ($\mathrm{lr}=10^{-3}$), yet achieves the highest Top-1 and pairwise win rates.}
+  \label{tab:q_ppo_vs_baselines_auc}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Environment} & \textbf{TD($\lambda$) (Def.)} & \textbf{TD($\lambda$) (Tuned)} & \textbf{Q-PPO $E(0)$ (Def.)} & \textbf{Q-PPO $E(0)$ (Tuned)} & \textbf{$E(\lambda)$ $v_{\text{aux}}$ (Def.)} & \textbf{$E(\lambda)$ $v_{\text{aux}}$ (Tuned)} \\
+    \midrule
+    Ant & $3221.8 \pm 114.7$ & $\mathbf{3607.8 \pm 171.8}$ & $1782.1 \pm 102.5$ & $2833.2 \pm 95.8$ & $3308.6 \pm 144.8$ & $3310.2 \pm 162.8$ \\
+    HalfCheetah & $2255.6 \pm 222.4$ & $2558.5 \pm 253.9$ & $3103.6 \pm 50.8$ & $3198.4 \pm 28.1$ & $3128.1 \pm 35.8$ & $\mathbf{3325.8 \pm 50.1}$ \\
+    Hopper & $638.0 \pm 80.0$ & $884.6 \pm 93.8$ & $830.8 \pm 120.7$ & $1203.2 \pm 37.2$ & $1021.6 \pm 71.8$ & $\mathbf{1752.0 \pm 77.6}$ \\
+    Humanoid & $4753.8 \pm 640.8$ & $\mathbf{5148.0 \pm 94.0}$ & $3492.1 \pm 267.6$ & $3589.9 \pm 398.2$ & $4879.3 \pm 435.6$ & $4788.2 \pm 215.1$ \\
+    Inv.\ Double Pendulum & $460.1 \pm 60.5$ & $518.6 \pm 105.5$ & $638.0 \pm 5.9$ & $\mathbf{774.1 \pm 25.2}$ & $649.3 \pm 10.2$ & $679.8 \pm 25.0$ \\
+    Inv.\ Pendulum & $92.6 \pm 10.9$ & $286.4 \pm 104.8$ & $209.0 \pm 58.4$ & $504.0 \pm 72.4$ & $\mathbf{607.9 \pm 2.0}$ & $\mathbf{611.7 \pm 17.3}$ \\
+    Pusher & $-819.7 \pm 44.2$ & $-772.1 \pm 61.8$ & $-719.9 \pm 47.2$ & $-677.6 \pm 30.9$ & $-562.6 \pm 13.4$ & $\mathbf{-504.3 \pm 21.3}$ \\
+    Reacher & $-213.9 \pm 2.7$ & $-189.7 \pm 8.8$ & $-194.2 \pm 0.7$ & $-189.5 \pm 7.6$ & $-171.6 \pm 1.7$ & $\mathbf{-151.5 \pm 0.9}$ \\
+    Swimmer & $27.4 \pm 0.5$ & $17.6 \pm 1.0$ & $16.9 \pm 7.8$ & $29.6 \pm 1.4$ & $32.5 \pm 0.8$ & $\mathbf{41.9 \pm 5.9}$ \\
+    Walker2d & $405.2 \pm 22.5$ & $\mathbf{722.6 \pm 65.3}$ & $401.5 \pm 36.1$ & $569.7 \pm 49.2$ & $403.5 \pm 23.0$ & $636.3 \pm 61.2$ \\
+    \midrule
+    Top-1 (W / T / L) & 0 / 0 / 10 & 3 / 0 / 7 & 0 / 0 / 10 & 1 / 0 / 9 & 0 / 1 / 9 & \textbf{5 / 1 / 4} \\
+    Pairwise (W / T / L) & 6 / 3 / 41 & 25 / 1 / 24 & 9 / 3 / 38 & 29 / 1 / 20 & 31 / 5 / 14 & \textbf{42 / 3 / 5} \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/q_ppo_baseline_vs_tuned_learning_curves.pdf}
+  \caption{\textbf{Global Comparison on Brax PPO.} Learning curves for $\mathrm{TD}(\lambda)$ (PPO Fitted), Q-PPO $E(0)$ (Bilinear+Hybrid), and $E(\lambda)$ ($v_{\text{aux}}$ PPO) at default (dashed) and tuned (solid) configurations across 10 Brax environments.}
+  \label{fig:q_ppo_vs_baselines}
+\end{figure*}
+
+Table~\ref{tab:q_ppo_vs_baselines_auc} and Figure~\ref{fig:q_ppo_vs_baselines} show that \textbf{$E(\lambda)$ ($v_{\text{aux}}$ PPO) is the strongest overall critic}. Using only a single global critic learning rate ($\mathrm{lr}=10^{-3}$; normalized combined score $0.813$ vs.\ $0.746$ for $\mathrm{TD}(\lambda)$ and $0.701$ for Q-PPO $E(0)$), it achieves $5/10$ Top-1 wins (plus a tie on Inverted Pendulum) and $42\text{W}/3\text{T}/5\text{L}$ pairwise on AUC ($43\text{W}/1\text{T}/6\text{L}$ on final return). Even at default hyperparameters, $E(\lambda)$ ($v_{\text{aux}}$) achieves $31\text{W}/5\text{T}/14\text{L}$ pairwise, outperforming both baselines' default and tuned variants in aggregate. Tuned $\mathrm{TD}(\lambda)$ remains strongest on the three high-dimensional legged locomotion tasks (Ant, Humanoid, Walker2d), while tuned Q-PPO $E(0)$ wins Inverted Double Pendulum ($774.1$). Although Q-PPO $E(0)$ is unbiased without $v_{\text{aux}}$, it trails $E(\lambda)$ ($v_{\text{aux}}$) on $8/10$ environments because (i) it learns over the higher-dimensional $(s,a)$ space, (ii) it estimates $V(s')$ from only $K-1$ probe actions ($1$ probe sample at default $K=2$), and (iii) it uses 1-step $E(0)$ rather than multi-step $E(\lambda)$ smoothing.
+
+\subsection{Double-Sampling Critic Comparison}
+\label{sec:double_sampling_comparison}
+
+Next, we isolate 1-step and double-sampled critic objectives in a two-timescale PPO regime (slower actor $\mathrm{lr}=10^{-4}$, actor GAE $\lambda=0.4$, critic epochs $\in \{4,8,12\}$, critic $\mathrm{lr} \in \{3\times 10^{-4}, 10^{-3}, 3\times 10^{-3}\}$) across 9 Brax environments. We compare:
+(1) \textbf{Online $\mathrm{TD}(0)$} (semi-gradient),
+(2) \textbf{Fitted $\mathrm{TD}(0)$} ($\lambda=0$ baseline),
+(3) \textbf{MSBE (Baird Double)} using double-sampled $\frac{1}{2}(\overline{\delta_1}\delta_2 + \overline{\delta_2}\delta_1)$,
+(4) \textbf{Bilinear $E$-Min} ($\frac{1}{2}\langle e, \bar{\delta}\rangle_D$ without $v_{\text{aux}}$) at $\lambda_{\text{ret}} \in \{1.0, 0.95\}$,
+(5) \textbf{MSPBE (Tangent CG + HVP)}, and
+(6) \textbf{Fitted GAE ($\lambda=0.95$)} as a multi-step reference.
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Double-Sampling Critic Performance (9 Brax Domains).} Scores are normalized relative to the Fitted $\mathrm{TD}(0)$ baseline ($100\%$). Bilinear $E$-Min ($\lambda_{\text{ret}}=1.0$) achieves the highest Mean Normalized Score and AUC pairwise win rate among all 1-step/double-sampled methods.}
+  \label{tab:double_sample_championship}
+  \small
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Algorithm} & \textbf{Mean Norm (\%)} & \textbf{IQM (\%)} & \textbf{Median (\%)} & \textbf{Top-1 Wins} & \textbf{Final (W/T/L)} & \textbf{AUC (W/T/L)} \\
+    \midrule
+    Online $\mathrm{TD}(0)$ (Semi-Gradient) & 242.0\% & 162.5\% & \textbf{154.6\%} & 1 & 32 / 2 / 20 & 33 / 0 / 21 \\
+    Fitted $\mathrm{TD}(0)$ ($\lambda=0$ Baseline) & 100.0\% & 100.0\% & 100.0\% & 0 & 10 / 1 / 43 & 4 / 1 / 49 \\
+    MSBE (Baird Double) & 258.4\% & \textbf{201.5\%} & 140.3\% & 2 & 26 / 2 / 26 & 31 / 2 / 21 \\
+    $E$-Min ($\lambda_{\text{ret}}=1.0$) & \textbf{264.5\%} & 194.5\% & 127.3\% & 1 & 33 / 2 / 19 & \textbf{36 / 4 / 14} \\
+    $E$-Min ($\lambda_{\text{ret}}=0.95$) & 226.1\% & 142.5\% & 124.0\% & 0 & 27 / 3 / 24 & 27 / 2 / 25 \\
+    MSPBE (Tangent CG + HVP) & 186.2\% & 114.4\% & 110.6\% & 0 & 14 / 4 / 36 & 18 / 1 / 35 \\
+    Fitted GAE ($\lambda=0.95$ Ref) & 257.0\% & 174.8\% & 135.5\% & \textbf{4} & \textbf{40 / 0 / 14} & 35 / 0 / 19 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/double_sample_championship_profile.pdf}
+  \caption{\textbf{Double-Sampling Aggregate Performance and Profiles (9 Brax Domains).} Left: Mean Normalized Score and Interquartile Mean (IQM) relative to Fitted $\mathrm{TD}(0)$ ($100\%$). Right: Performance profile showing the fraction of environments exceeding normalized score threshold $\tau$.}
+  \label{fig:double_sample_championship}
+\end{figure*}
+
+As summarized in Table~\ref{tab:double_sample_championship} and Figure~\ref{fig:double_sample_championship}, \textbf{Fitted $\mathrm{TD}(0)$ collapses in this regime} ($100.0\%$ baseline, $4\text{W}/1\text{T}/49\text{L}$ AUC), whereas \textbf{bilinear $E$-Min ($\lambda_{\text{ret}}=1.0$) achieves the highest Mean Normalized Score ($264.5\%$) and the best AUC pairwise record ($36\text{W}/4\text{T}/14\text{L}$)}, matching or exceeding the multi-step Fitted GAE ($\lambda=0.95$) reference ($257.0\%$ Mean Norm, $174.8\%$ IQM) on aggregate metrics. MSBE (Baird Double) achieves the highest IQM ($201.5\%$) and strongest diagnostic MSBE reduction ($45\text{W}/7\text{T}/2\text{L}$), but suffers on Ant ($2503.1$ vs.\ $4229.5$ for $E$-Min and $5512.1$ for Fitted GAE). MSPBE (Tangent CG + HVP) reduces MSBE effectively yet underperforms on downstream policy return ($186.2\%$ Mean Norm, $114.4\%$ IQM).
+
+\subsection{Ablation: $v_{\text{aux}}$ vs.\ $e_{\text{aux}}$ and Naive Sampling on PPO}
+\label{sec:e_aux_vs_v_aux}
+
+To isolate how the choice of debiasing estimator affects $E$-minimization on $V$-network PPO, we compare four variants across 9 Brax environments (sweeping critic $\mathrm{lr} \in \{3\times 10^{-4}, 10^{-3}, 3\times 10^{-3}\}$ at both $E(0)$ and $E(\lambda=0.8)$):
+\textbf{Naive} (symmetric Dirichlet without $v_{\text{aux}}$),
+\textbf{$v_{\text{aux}}$} (auxiliary value network in Term~(1)),
+\textbf{$e_{\text{aux}}$} (empirical rollout-return auxiliary target), and
+\textbf{Forward-Only} (dropping Term~(1)).
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Debiasing Ablation on Brax PPO (9 Envs, AUC Return).} Number of Top-1 wins for each $E$-gradient estimator across $E(0)$ and $E(0.8)$. $v_{\text{aux}}$ achieves the most wins in both settings.}
+  \label{tab:e_variants_ablation}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Variant} & \textbf{$E(0)$ Top-1} & \textbf{$E(\lambda=0.8)$ Top-1} \\
+    \midrule
+    Naive & 1 & 3 \\
+    $v_{\text{aux}}$ & \textbf{5} & \textbf{4} \\
+    $e_{\text{aux}}$ & 1 & 0 \\
+    Forward-Only & 2 & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:e_variants_ablation}, \textbf{$v_{\text{aux}}$ decisively outperforms $e_{\text{aux}}$}: directly comparing the two, $v_{\text{aux}}$ beats $e_{\text{aux}}$ on $8/9$ environments at both $E(0)$ (e.g., Ant $3692.7$ vs.\ $2485.3$, HalfCheetah $2968.3$ vs.\ $2167.3$, Hopper $1235.2$ vs.\ $850.5$, Walker2d $848.8$ vs.\ $405.2$) and $E(0.8)$ (e.g., Ant $3636.5$ vs.\ $3062.7$, Hopper $1336.5$ vs.\ $747.2$, Walker2d $763.6$ vs.\ $408.5$), while $e_{\text{aux}}$ finishes last overall ($7\text{W}/19\text{L}$ at $E(0)$, $3\text{W}/24\text{L}$ at $E(0.8)$).
+
+\subsection{Diagnostic Experiments: Smoothing Reach, Control, and Gradient Alignment}
+\label{sec:diagnostics}
+
+We conclude with controlled tabular and gridworld diagnostics isolating the mechanics of $E(\lambda)$ and sampled gradient accuracy.
+
+\paragraph{$E(\lambda)$ vs.\ Bellman-Smoothed Monte Carlo (BSMC) and $\mathrm{TD}(\lambda)$.}
+Because $E(\lambda)$ increases both the Monte Carlo anchor weight $w_{\text{MC}}(\lambda) = \frac{1-\gamma}{1-\gamma\lambda}$ and the geometric jump length $m \sim \mathrm{Geom}(1-\gamma\lambda)$, we compare $E(\lambda)$ against BSMC ($\mathcal{L}_{\text{bsmc}} = w_{\text{MC}}\|\bm{e}\|_D^2 + (1-w_{\text{MC}})\mathcal{E}$, 1-step smoothing only) in Figure~\ref{fig:bsmc_vs_elambda_overview}. At intermediate $\lambda$, $E(\lambda)$ outperforms BSMC, confirming that multi-step $m$-step smoothing helps; at very high $\lambda$ ($\lambda=0.95$, $\mathbb{E}[m]\approx 17$), BSMC overtakes $E(\lambda)$ as long geometric jumps increase variance. Figure~\ref{fig:matching_lambda_comparison_curves} compares $E(\lambda)$ and $\mathrm{TD}(\lambda)$ at matched $\lambda$ on PPO, and Figure~\ref{fig:v_start_curves_all_algos} reports exact start-state values $V^\pi(s_0)$ for sampled $E(0)$ variants on PPO, showing that Naive (``Oct 8'') degrades due to double-sampling bias while $v_{\text{aux}}$ remains stable.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/bsmc_vs_elambda_overview.pdf}
+  \caption{\textbf{$E(\lambda)$ vs.\ BSMC.} PPO performance across anchor weights $w_{\text{MC}}(\lambda)$ (10 seeds).}
+  \label{fig:bsmc_vs_elambda_overview}
+\end{figure*}
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/matching_lambda_comparison_curves.pdf}
+  \caption{\textbf{$E(\lambda)$ vs.\ $\mathrm{TD}(\lambda)$ at Matched $\lambda$.} PPO learning curves across $\lambda$ values (10 seeds).}
+  \label{fig:matching_lambda_comparison_curves}
+\end{figure*}
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/v_start_curves_all_algos.pdf}
+  \caption{\textbf{Sampled $E(0)$ PPO Start-State Value.} Ground-truth start-state value $V^\pi(s_0)$ across 10 seeds, eliminating return-measurement noise.}
+  \label{fig:v_start_curves_all_algos}
+\end{figure*}
+
+\paragraph{Gradient Alignment Diagnostics.}
+\label{sec:grad_alignment}
+Finally, we measure how accurately each sampled estimator matches the exact analytical gradient $g^* = \nabla_\theta E$ along PPO trajectories. Figure~\ref{fig:gradient_cosine_across_envs} shows cosine similarity $\cos(\hat{g}, g^*)$ for $E(0)$: only $v_{\text{aux}}$ maintains positive alignment across all environments, whereas Forward-Only is misaligned on maze tasks (despite strong alignment on the nearly-DAG Space Invaders task) and Naive suffers from double-sampling bias. Tables~\ref{tab:E_lambda_sampling_aggregate} and~\ref{tab:sampled_E_lambda_per_env} report the corresponding $E(\lambda)$ ($\lambda=0.8$) gradient alignment across 8 environments, comparing dropping out-of-horizon jumps vs.\ Monte Carlo fallback; both $V_{\text{aux}}$ variants achieve the highest mean cosine similarity ($+0.556$ vs.\ $+0.410$ for Naive and $+0.319$ for Forward-Only) while reducing gradient MSE by $6\times$ relative to Naive.
+
+\begin{figure*}[tbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/gradient_cosine_across_envs.pdf}
+  \caption{\textbf{Gradient Accuracy for Sampled $E(0)$.} Cosine similarity against exact $\nabla_\theta E$ for Naive (``Oct 8''), Forward-Only, and $v_{\text{aux}}$.}
+  \label{fig:gradient_cosine_across_envs}
+\end{figure*}
+
+\begin{table*}[t]
+  \centering
+  \caption{\textbf{Aggregated Sampled $E(\lambda)$ Gradient Alignment} across 8 benchmark environments ($\lambda=0.8, \gamma=0.99$).}
+  \label{tab:E_lambda_sampling_aggregate}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Formulation} & \textbf{Cosine Sim} $\cos(\bar{g}, g^*) \uparrow$ & \textbf{Variance} $\mathrm{Var}(\bar{g}) \downarrow$ & \textbf{MSE} $\|\bar{g} - g^*\|^2 \downarrow$ & \textbf{MSE vs.\ Naive} \\
+    \midrule
+    Naive (Oct 8 Analog) & +0.4101 & 4.68e-03 & 1.4590 & 1.00$\times$ \\
+    $V_{\mathrm{aux}}$ (Drop Invalid Jump) & +0.5559 & 1.23e-02 & 0.2252 & 0.15$\times$ \\
+    $V_{\mathrm{aux}}$ (MC Invalid Jump) & +0.5558 & 1.14e-02 & 0.2335 & 0.16$\times$ \\
+    Forward Only & +0.3187 & 7.26e-03 & 0.0182 & 0.01$\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{3.5pt}
+  \caption{\textbf{Per-Environment Sampled $E(\lambda)$ Gradient Alignment} against Exact Matrix $\nabla E(\lambda)$ ($\lambda=0.8, \gamma=0.99$).}
+  \label{tab:sampled_E_lambda_per_env}
+  \vspace{4pt}
+  \begin{tabular}{l cccc cccc cccc}
+    \toprule
+    & \multicolumn{4}{c}{\textbf{Cosine Sim} $\uparrow$} & \multicolumn{4}{c}{\textbf{Variance} $\downarrow$} & \multicolumn{4}{c}{\textbf{MSE} $\downarrow$} \\
+    \cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-13}
+    \textbf{Environment} & Naive & Drop & MC & Fwd & Naive & Drop & MC & Fwd & Naive & Drop & MC & Fwd \\
+    \midrule
+    fourrooms-dense & \textbf{0.60} & \textbf{0.60} & \textbf{0.60} & -0.07 & \textbf{2.0e-4} & 5.4e-4 & 5.0e-4 & 3.8e-4 & 2.6e-3 & 1.8e-3 & 1.7e-3 & \textbf{9.5e-4} \\
+    FourRooms-misc & 0.47 & \textbf{0.55} & 0.54 & -0.07 & 8.8e-5 & 1.8e-4 & 1.6e-4 & \textbf{7.8e-5} & 2.2e-3 & 1.8e-3 & \textbf{1.7e-3} & 2.0e-3 \\
+    fourrooms-mines & 0.24 & 0.01 & 0.01 & \textbf{0.30} & 2.6e-5 & 3.4e-5 & 3.1e-5 & \textbf{1.8e-5} & \textbf{4.3e-5} & 2.4e-4 & 2.2e-4 & 2.5e-4 \\
+    fourrooms-mines-dense & -0.28 & \textbf{0.50} & \textbf{0.50} & 0.11 & 5.4e-4 & 5.7e-4 & 5.3e-4 & \textbf{4.1e-4} & 7.0e-3 & 6.5e-4 & \textbf{6.1e-4} & 8.0e-4 \\
+    eightrooms-dense & \textbf{0.55} & 0.53 & 0.53 & 0.54 & \textbf{2.3e-4} & 6.1e-4 & 5.7e-4 & 6.1e-4 & 3.1e-3 & \textbf{1.2e-3} & \textbf{1.2e-3} & 1.7e-3 \\
+    eightrooms-misc & 0.49 & \textbf{0.58} & \textbf{0.58} & 0.18 & 5.1e-5 & 7.7e-5 & 7.2e-5 & \textbf{4.3e-5} & 7.4e-4 & 6.0e-4 & 5.6e-4 & \textbf{4.6e-4} \\
+    SpaceInvaders & 0.46 & 0.85 & 0.85 & \textbf{0.93} & \textbf{0.04} & 0.10 & 0.09 & 0.06 & 11.66 & 1.80 & 1.86 & \textbf{0.14} \\
+    mountaincar-dense & 0.75 & \textbf{0.83} & \textbf{0.83} & 0.64 & \textbf{3.9e-6} & 6.6e-6 & 6.2e-6 & \textbf{3.9e-6} & \textbf{1.3e-5} & 1.8e-5 & 1.6e-5 & 1.7e-5 \\
+    \midrule
+    \textbf{Mean (All Envs)} & 0.41 & \textbf{0.56} & \textbf{0.56} & 0.32 & \textbf{4.7e-3} & 0.01 & 0.01 & 7.3e-3 & 1.46 & 0.23 & 0.23 & \textbf{0.02} \\
+    \bottomrule
+  \end{tabular}
+\end{table*}

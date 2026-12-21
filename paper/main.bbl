@@ -1,0 +1,120 @@
+\begin{thebibliography}{21}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Baird \& Moore(1999)Baird and Moore]{baird}
+Baird, L. and Moore, A.
+\newblock Gradient descent for general reinforcement learning.
+\newblock \emph{Adv Neural Inform Process Syst}, 11, 10 1999.
+
+\bibitem[Bengio et~al.(2020)Bengio, Pineau, and Precup]{Bengio2020Interference}
+Bengio, E., Pineau, J., and Precup, D.
+\newblock Interference and {{Generalization}} in {{Temporal Difference Learning}}.
+\newblock In \emph{Proceedings of the 37th {{International Conference}} on {{Machine Learning}}}, pp.\  767--777. PMLR, November 2020.
+
+\bibitem[Brandfonbrener \& Bruna(2020)Brandfonbrener and Bruna]{Brandfonbrener2020Geometric}
+Brandfonbrener, D. and Bruna, J.
+\newblock Geometric {{Insights}} into the {{Convergence}} of {{Nonlinear TD Learning}}.
+\newblock \penalty0 (arXiv:1905.12185), February 2020.
+\newblock \doi{10.48550/arXiv.1905.12185}.
+
+\bibitem[Durugkar \& Stone()Durugkar and Stone]{DurugkarTD}
+Durugkar, I. and Stone, P.
+\newblock {{TD Learning}} with {{Constrained Gradients}}.
+
+\bibitem[Elelimy et~al.(2025)Elelimy, Daley, Patterson, Machado, White, and White]{Elelimy2025Deep}
+Elelimy, E., Daley, B., Patterson, A., Machado, M.~C., White, A., and White, M.
+\newblock Deep {{Reinforcement Learning}} with {{Gradient Eligibility Traces}}, September 2025.
+
+\bibitem[Gallici et~al.(2025)Gallici, Fellows, Ellis, Pou, Masmitja, Foerster, and Martin]{Gallici2025SIMPLIFYING}
+Gallici, M., Fellows, M., Ellis, B., Pou, B., Masmitja, I., Foerster, J.~N., and Martin, M.
+\newblock {{SIMPLIFYING DEEP TEMPORAL DIFFERENCE LEARN}}-.
+\newblock 2025.
+
+\bibitem[Ghiassian et~al.(2020)Ghiassian, Patterson, Garg, Gupta, White, and White]{Ghiassian2020Gradient}
+Ghiassian, S., Patterson, A., Garg, S., Gupta, D., White, A., and White, M.
+\newblock Gradient {{Temporal-Difference Learning}} with {{Regularized Corrections}}, September 2020.
+
+\bibitem[Hasselt et~al.(2018)Hasselt, Doron, Strub, Hessel, Sonnerat, and Modayil]{Hasselt2018DeepRL}
+Hasselt, H.~V., Doron, Y., Strub, F., Hessel, M., Sonnerat, N., and Modayil, J.
+\newblock Deep reinforcement learning and the deadly triad.
+\newblock \emph{ArXiv}, abs/1812.02648, 2018.
+\newblock URL \url{https://api.semanticscholar.org/CorpusID:54446702}.
+
+\bibitem[Kingma \& Ba(2015)Kingma and Ba]{kingma2015adam}
+Kingma, D.~P. and Ba, J.
+\newblock Adam: A method for stochastic optimization.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2015.
+\newblock URL \url{https://arxiv.org/abs/1412.6980}.
+
+\bibitem[Liu \& Olshevsky()Liu and Olshevsky]{LiuTemporal}
+Liu, R. and Olshevsky, A.
+\newblock Temporal {{Difference Learning}} as {{Gradient Splitting}}.
+
+\bibitem[Maei et~al.(2009)Maei, Szepesv{\'a}ri, Bhatnagar, Precup, Silver, and Sutton]{Maei2009Convergent}
+Maei, H., Szepesv{\'a}ri, C., Bhatnagar, S., Precup, D., Silver, D., and Sutton, R.~S.
+\newblock Convergent {{Temporal-Difference Learning}} with {{Arbitrary Smooth Function Approximation}}.
+\newblock In \emph{Advances in {{Neural Information Processing Systems}}}, volume~22. Curran Associates, Inc., 2009.
+
+\bibitem[Ollivier(2018)]{Ollivier2018Approximate}
+Ollivier, Y.
+\newblock Approximate {{Temporal Difference Learning}} is a {{Gradient Descent}} for {{Reversible Policies}}, 2018.
+\newblock URL \url{http://arxiv.org/abs/1805.00869}.
+
+\bibitem[Patterson et~al.(2024)Patterson, White, and White]{Patterson2024Generalized}
+Patterson, A., White, A., and White, M.
+\newblock A {{Generalized Projected Bellman Error}} for {{Off}}-policy {{Value Estimation}} in {{Reinforcement Learning}}, July 2024.
+
+\bibitem[Schulman et~al.(2017)Schulman, Wolski, Dhariwal, Radford, and Klimov]{schulman2017proximal}
+Schulman, J., Wolski, F., Dhariwal, P., Radford, A., and Klimov, O.
+\newblock Proximal policy optimization algorithms.
+\newblock \emph{arXiv preprint arXiv:1707.06347}, 2017.
+
+\bibitem[Schwarzer et~al.(2023)Schwarzer, Obando-Ceron, Courville, Bellemare, Agarwal, and Castro]{schwarzer2023bigger}
+Schwarzer, M., Obando-Ceron, J., Courville, A., Bellemare, M.~G., Agarwal, R., and Castro, P.~S.
+\newblock Bigger, better, faster: Human-level atari with human-level efficiency.
+\newblock In \emph{Proceedings of the 40th International Conference on Machine Learning}, ICML '23, pp.\  30365--30380, 2023.
+\newblock URL \url{https://arxiv.org/abs/2305.19452}.
+
+\bibitem[Sutton(1988)]{sutton_td}
+Sutton, R.~S.
+\newblock Learning to predict by the methods of temporal differences.
+\newblock \emph{Mach. Learn.}, 3\penalty0 (1):\penalty0 9–44, August 1988.
+\newblock ISSN 0885-6125.
+\newblock \doi{10.1023/A:1022633531479}.
+\newblock URL \url{https://doi.org/10.1023/A:1022633531479}.
+
+\bibitem[Sutton et~al.(2009)Sutton, Maei, Precup, Bhatnagar, Silver, Szepesv{\'a}ri, and Wiewiora]{Sutton2009Fastb}
+Sutton, R.~S., Maei, H.~R., Precup, D., Bhatnagar, S., Silver, D., Szepesv{\'a}ri, C., and Wiewiora, E.
+\newblock Fast gradient-descent methods for temporal-difference learning with linear function approximation.
+\newblock In \emph{Proceedings of the 26th {{Annual International Conference}} on {{Machine Learning}}}, pp.\  993--1000, Montreal Quebec Canada, June 2009. ACM.
+\newblock ISBN 978-1-60558-516-1.
+\newblock \doi{10.1145/1553374.1553501}.
+
+\bibitem[Sutton et~al.(2016)Sutton, Mahmood, and White]{Sutton2016Emphatic}
+Sutton, R.~S., Mahmood, A.~R., and White, M.
+\newblock An emphatic approach to the problem of off-policy temporal-difference learning.
+\newblock \emph{Journal of Machine Learning Research}, 17\penalty0 (73):\penalty0 1--29, 2016.
+\newblock URL \url{https://jmlr.org/papers/v17/14-488.html}.
+
+\bibitem[Tang \& Munos(2023)Tang and Munos]{tang2023towards}
+Tang, Y. and Munos, R.
+\newblock Towards a better understanding of representation dynamics under td-learning.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, volume 202 of \emph{Proceedings of Machine Learning Research}, pp.\  33720--33738. PMLR, 2023.
+\newblock URL \url{https://proceedings.mlr.press/v202/tang23g.html}.
+
+\bibitem[Tsitsiklis \& Roy(1997)Tsitsiklis and Roy]{Tsitsiklis1997Analysis}
+Tsitsiklis, J.~N. and Roy, B.~V.
+\newblock An analysis of temporal-difference learning with function approximation.
+\newblock \emph{IEEE Transactions on Automatic Control}, 42\penalty0 (5):\penalty0 674--690, 1997.
+\newblock \doi{10.1109/9.580874}.
+
+\bibitem[Wang et~al.(2025)Wang, Javali, and Bortkiewicz]{Wang1000}
+Wang, K., Javali, I., and Bortkiewicz, M.
+\newblock 1000 {{Layer Networks}} for {{Self-Supervised RL}}: {{Scaling Depth Can Enable New Goal-Reaching Capabilities}}.
+\newblock 2025.
+
+\end{thebibliography}

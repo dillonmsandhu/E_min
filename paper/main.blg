@@ -1,0 +1,59 @@
+This is BibTeX, Version 0.99d (TeX Live 2024)
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: main.aux
+The style file: icml2026.bst
+Database file #1: main.bib
+Warning--entry type for "Ollivier2018Approximate" isn't style-file defined
+--line 72 of file main.bib
+Warning--empty journal in Brandfonbrener2020Geometric
+Warning--there's a number but no volume in Brandfonbrener2020Geometric
+Warning--empty journal in DurugkarTD
+Warning--empty year in DurugkarTD
+Warning--empty year in DurugkarTD
+Warning--empty journal in Gallici2025SIMPLIFYING
+Warning--empty journal in LiuTemporal
+Warning--empty year in LiuTemporal
+Warning--empty year in LiuTemporal
+Warning--empty journal in Wang1000
+You've used 21 entries,
+            2773 wiz_defined-function locations,
+            742 strings with 9717 characters,
+and the built_in function-call counts, 10899 in all, are:
+= -- 949
+> -- 752
+< -- 15
++ -- 252
+- -- 231
+* -- 917
+:= -- 1666
+add.period$ -- 74
+call.type$ -- 21
+change.case$ -- 140
+chr.to.int$ -- 21
+cite$ -- 52
+duplicate$ -- 467
+empty$ -- 802
+format.name$ -- 266
+if$ -- 2285
+int.to.chr$ -- 1
+int.to.str$ -- 1
+missing$ -- 17
+newline$ -- 120
+num.names$ -- 84
+pop$ -- 297
+preamble$ -- 1
+purify$ -- 119
+quote$ -- 0
+skip$ -- 396
+stack$ -- 0
+substring$ -- 264
+swap$ -- 76
+text.length$ -- 6
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 231
+warning$ -- 10
+while$ -- 80
+width$ -- 0
+write$ -- 286
+(There were 11 warnings)
