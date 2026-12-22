@@ -92,8 +92,10 @@ def get_critic_target_lambda(config: dict) -> float:
     if critic_type in [
         "e_0", "e_0_q", "e_0_basic", "e_basic", "e_0_biased", "e_biased", "e0", "e",
         "e_0_v_aux", "e_0_bilinear",
+        "paper_e_0", "paper_e_0_v_aux",
         "sampled_e", "surgical_v_aux", "surgical",
         "e_lambda", "e_lambda_q", "e_lambda_v_aux", "e_lambda_exact", "elambda", "e_geometric",
+        "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact",
         "bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux",
         "e_inner", "e_bilinear", "e_double", "e_dirichlet_double", "e_dir_double", "double_e_dirichlet", "e_min",
     ]:
@@ -289,7 +291,7 @@ def prepare_critic_transitions(
     For fitted, TD, and E(0) critics, returns traj_batch unmodified (targets and masks are first-class fields).
     """
     key = critic_type.lower()
-    if key in ["e_lambda", "elambda", "e_geometric"]:
+    if key in ["e_lambda", "elambda", "e_geometric", "paper_e_lambda", "paper_e_lambda_v_aux"]:
         obs_jump, targets_jump, valid_jump, is_absorbing = prepare_geometric_jump_transitions(
             traj_batch=traj_batch,
             targets=targets,
@@ -651,21 +653,24 @@ def td_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, target
     return value_loss, metrics
 
 
-def e_lambda_geometric_critic_loss_fn(
+def _e_lambda_geometric_critic_loss_fn(
     critic_params,
     actor_params,
     network,
     traj_batch,
     targets,
     config,
+    dirichlet_scale: float,
 ):
     """
-    Geometric jumping E(lambda) MSE critic loss for Brax state-value PPO.
+    Shared geometric jumping E(lambda) MSE critic loss for Brax state-value PPO.
     Dispatches explicitly on config['E_VARIANT']:
       - 'aux': surgical v_aux on backward branch + self-bootstrapped v_aux MSE loss
       - 'e_aux': direct error head e_phi(s) ~ V(s) - v_theta(s) on backward branch
       - 'fwd': forward-only (e_i - stop_gradient(e_jump))^2 without v_aux
       - 'naive': symmetric (e_i - e_jump)^2 without v_aux
+    dirichlet_scale=0.5 gives tilde-E(lambda) (2x Dirichlet);
+    dirichlet_scale=0.25 gives exact paper E(lambda).
     """
     full_params = {"params": {**actor_params, **critic_params}}
     sg = jax.lax.stop_gradient
@@ -735,7 +740,7 @@ def e_lambda_geometric_critic_loss_fn(
 
     tilde_gamma = (gamma * (1.0 - lmbda)) / jnp.maximum(1.0 - gl, 1e-8)
     magnitude_weight = 0.5 * (1.0 - gamma) / jnp.maximum(1.0 - gl, 1e-8)
-    dirichlet_weight = 0.5 * tilde_gamma
+    dirichlet_weight = dirichlet_scale * tilde_gamma
 
     magnitude_loss = magnitude_weight * jnp.mean(e_i ** 2)
     dirichlet_loss = dirichlet_weight * jnp.mean(diff_sq)
@@ -749,6 +754,34 @@ def e_lambda_geometric_critic_loss_fn(
         "aux_mc_loss": aux_loss,
         "delta_mag": jnp.mean(jnp.abs(e_i)),
     }
+
+
+def e_lambda_geometric_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """Geometric jumping tilde-E(lambda) MSE critic loss (dirichlet_weight = 0.5 * c_lambda)."""
+    return _e_lambda_geometric_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config, dirichlet_scale=0.5
+    )
+
+
+def paper_e_lambda_geometric_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """Exact paper-scaled geometric jumping E(lambda) MSE critic loss (dirichlet_weight = 0.25 * c_lambda)."""
+    return _e_lambda_geometric_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config, dirichlet_scale=0.25
+    )
 
 
 def _one_step_e_basic_critic_loss_fn(
@@ -883,11 +916,20 @@ def e_0_basic_critic_loss_fn(critic_params, actor_params, network, traj_batch, t
 
 
 def e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """Surgical auxiliary E(0) critic loss matching E(lambda=0) for Brax state-value PPO."""
+    """Surgical auxiliary E(0) critic loss matching tilde-E(lambda=0) for Brax state-value PPO."""
     gamma = config["GAMMA"]
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
         weight_mc=0.5 * (1.0 - gamma), weight_dir=0.5 * gamma,
+    )
+
+
+def paper_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
+    """Exact paper-scaled surgical auxiliary E(0) critic loss (weight_dir = 0.25 * gamma)."""
+    gamma = config["GAMMA"]
+    return _one_step_e_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config,
+        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.25 * gamma,
     )
 
 
@@ -1456,6 +1498,114 @@ def e_lambda_exact_critic_loss_fn(
     }
 
 
+def paper_e_lambda_exact_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """
+    Exact paper-scaled scan E(lambda) (v_aux) critic loss on full-trajectory minibatches of shape (T, B_mb, ...).
+    Analytically integrates out K ~ Geom(1 - gamma * lambda) for exact E(lambda) = 0.5*(1-c_lam)||e||^2 + 0.5*c_lam||e||_Dir^2:
+      1. Forward MC anchor: 0.25 * (1 - c_lambda) * mean((G_t - v_t)^2)  -> grad = -0.5*(1 - c_lambda)*e_t * grad v_t
+      2. Forward delta^lambda scan: 0.25 * mean((v_t - sg(v_t + delta_lambda_t))^2) -> grad = -0.5*delta_lambda_t * grad v_t
+         Sum of forward gradients = -((1 - c_lambda) e_t + 0.5*c_lambda * E_K[e_t - e_{t+K+1}]) * grad v_t
+      3. Backward adjoint scan:
+             0.5 * rot_omega * gamma * (1 - lambda) * (B_u - W_u * e_aux_u) * grad v_u.
+    Mathematically identical in expectation over K to paper_e_lambda_geometric_critic_loss_fn (variant='aux').
+    """
+    full_params = {"params": {**actor_params, **critic_params}}
+    sg = jax.lax.stop_gradient
+
+    gamma = config["GAMMA"]
+    lmbda = config["E_LAMBDA"]
+    rot_omega = config["ROT_OMEGA"]
+    aux_coef = config["AUX_VF_COEF"]
+    vf_coef = config["VF_COEF"]
+    gl = gamma * lmbda
+    tilde_gamma = (gamma * (1.0 - lmbda)) / jnp.maximum(1.0 - gl, 1e-8)
+
+    v, v_aux = network.apply(full_params, traj_batch.obs, method=network.both)
+    timeout_next_v = network.apply(full_params, traj_batch.next_obs, method=network.value)
+    if timeout_next_v.ndim > traj_batch.reward.ndim:
+        timeout_next_v = timeout_next_v.squeeze(-1)
+
+    is_timeout = traj_batch.is_timeout > 0.5
+    done = traj_batch.done > 0.5
+    true_terminal = done & ~is_timeout
+
+    regular_next_v = jnp.concatenate([v[1:], timeout_next_v[-1:]], axis=0)
+    v_next = jnp.where(is_timeout, timeout_next_v, regular_next_v)
+
+    bootstrap_mask = 1.0 - true_terminal.astype(jnp.float32)
+    boundary_mask = 1.0 - done.astype(jnp.float32)
+
+    # 1. Forward MC anchor: grad = -0.5 * (1 - c_lambda) * e_t * grad v_t
+    targets_i = targets if targets is not None else traj_batch.targets
+    mc_anchor_loss = 0.25 * (1.0 - tilde_gamma) * jnp.mean(jnp.square(targets_i - v))
+
+    # 2. Forward delta^lambda reverse scan: grad = -0.5 * delta_lambda_t * grad v_t
+    delta_1step = traj_batch.reward + gamma * bootstrap_mask * v_next - v
+
+    def _scan_fwd_delta(next_dl, step_data):
+        d_t, b_mask = step_data
+        dl_t = d_t + gl * b_mask * next_dl
+        return dl_t, dl_t
+
+    _, delta_lambda = jax.lax.scan(
+        _scan_fwd_delta,
+        jnp.zeros_like(delta_1step[0]),
+        (delta_1step, boundary_mask),
+        reverse=True,
+        unroll=16,
+    )
+    fwd_loss = 0.25 * jnp.mean(jnp.square(v - sg(v + delta_lambda)))
+
+    # 3. Backward adjoint branch: grad = +0.5 * rot_omega * gamma * (1 - lambda) * (B_u - W_u * e_aux_u) * grad v_u
+    e_aux = sg(v_aux - v)
+    prev_boundary_mask = jnp.concatenate(
+        [jnp.zeros_like(boundary_mask[:1]), boundary_mask[:-1]], axis=0
+    )
+    prev_e_aux = jnp.concatenate(
+        [jnp.zeros_like(e_aux[:1]), e_aux[:-1]], axis=0
+    )
+
+    def _scan_bwd_trace(carry, step_data):
+        b_prev, w_prev = carry
+        m_u, e_prev_u = step_data
+        b_u = m_u * (e_prev_u + gl * b_prev)
+        w_u = m_u * (1.0 + gl * w_prev)
+        return (b_u, w_u), (b_u, w_u)
+
+    init_bw = (jnp.zeros_like(e_aux[0]), jnp.zeros_like(e_aux[0]))
+    _, (B_trace, W_trace) = jax.lax.scan(
+        _scan_bwd_trace,
+        init_bw,
+        (prev_boundary_mask, prev_e_aux),
+        reverse=False,
+        unroll=16,
+    )
+    bwd_coeff = sg(0.5 * rot_omega * gamma * (1.0 - lmbda) * (B_trace - W_trace * e_aux))
+    bwd_loss = jnp.mean(bwd_coeff * v)
+
+    # 4. Auxiliary value head regression loss
+    aux_loss = compute_aux_head_loss(v_aux, traj_batch.aux_targets, aux_coef=aux_coef)
+
+    value_loss = mc_anchor_loss + fwd_loss + bwd_loss + aux_loss
+    scaled_loss = vf_coef * value_loss
+
+    return scaled_loss, {
+        "val_loss": value_loss,
+        "mc_anchor_loss": mc_anchor_loss,
+        "fwd_loss": fwd_loss,
+        "bwd_loss": bwd_loss,
+        "aux_mc_loss": aux_loss,
+        "delta_mag": jnp.mean(jnp.abs(delta_lambda)),
+    }
+
+
 SPLIT_CRITIC_LOSS_FNS = {
     "fitted": ppo_critic_loss_fn,
     "fitted_td0": ppo_critic_loss_fn,
@@ -1468,6 +1618,9 @@ SPLIT_CRITIC_LOSS_FNS = {
     "semi_gradient_td0": td_0_critic_loss_fn,
     "classic_td": td_0_critic_loss_fn,
     "e_0": e_0_critic_loss_fn,
+    "e_0_v_aux": e_0_critic_loss_fn,
+    "paper_e_0": paper_e_0_critic_loss_fn,
+    "paper_e_0_v_aux": paper_e_0_critic_loss_fn,
     "e_0_basic": e_0_basic_critic_loss_fn,
     "e_basic": e_0_basic_critic_loss_fn,
     "e_0_biased": e_0_basic_critic_loss_fn,
@@ -1478,7 +1631,11 @@ SPLIT_CRITIC_LOSS_FNS = {
     "surgical_v_aux": e_0_critic_loss_fn,
     "surgical": e_0_critic_loss_fn,
     "e_lambda": e_lambda_geometric_critic_loss_fn,
+    "e_lambda_v_aux": e_lambda_geometric_critic_loss_fn,
     "e_lambda_exact": e_lambda_exact_critic_loss_fn,
+    "paper_e_lambda": paper_e_lambda_geometric_critic_loss_fn,
+    "paper_e_lambda_v_aux": paper_e_lambda_geometric_critic_loss_fn,
+    "paper_e_lambda_exact": paper_e_lambda_exact_critic_loss_fn,
     "e_geometric": e_lambda_geometric_critic_loss_fn,
     "elambda": e_lambda_geometric_critic_loss_fn,
     "bsmc": bsmc_critic_loss_fn,
