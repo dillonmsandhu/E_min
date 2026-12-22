@@ -50,13 +50,13 @@ def _flatten_obs(obs, T: int, E: int):
 def resolve_diagnostic_lambda(critic_type: str, config: dict) -> float:
     """Explicit fail-fast dispatch for the operator lambda matching `critic_type`."""
     c_type = critic_type.lower()
-    if c_type in ("td_0", "tdrc_0", "tdc_0", "e_0", "e_0_basic", "e_0_v_aux", "paper_e_0", "paper_e_0_v_aux", "e_0_bilinear", "e_0_dir_marg", "e_dirichlet_double", "msbe"):
+    if c_type in ("td_0", "tdrc_0", "tdc_0", "e_0", "e_0_basic", "e_0_v_aux", "paper_e_0", "paper_e_0_v_aux", "paper_anchor_e_0", "paper_anchor_e_0_v_aux", "e_0_bilinear", "e_0_dir_marg", "e_dirichlet_double", "msbe"):
         return 0.0
     if c_type in ("tdrc_lambda", "tdc_lambda"):
         return float(config["TDRC_LAMBDA"])
     if c_type in ("fitted", "td_lambda", "sarsa_lambda"):
         return float(config["VALUE_LAMBDA"])
-    if c_type in ("e_lambda", "e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact"):
+    if c_type in ("e_lambda", "e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact", "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact"):
         return float(config["E_LAMBDA"])
     if c_type in ("bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux", "bsmc_dir_marg", "bsmc_dir_double"):
         return float(config["BSMC_LAMBDA"])

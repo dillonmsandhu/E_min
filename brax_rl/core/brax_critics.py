@@ -93,9 +93,11 @@ def get_critic_target_lambda(config: dict) -> float:
         "e_0", "e_0_q", "e_0_basic", "e_basic", "e_0_biased", "e_biased", "e0", "e",
         "e_0_v_aux", "e_0_bilinear",
         "paper_e_0", "paper_e_0_v_aux",
+        "paper_anchor_e_0", "paper_anchor_e_0_v_aux",
         "sampled_e", "surgical_v_aux", "surgical",
         "e_lambda", "e_lambda_q", "e_lambda_v_aux", "e_lambda_exact", "elambda", "e_geometric",
         "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact",
+        "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact",
         "bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux",
         "e_inner", "e_bilinear", "e_double", "e_dirichlet_double", "e_dir_double", "double_e_dirichlet", "e_min",
     ]:
@@ -277,6 +279,28 @@ def prepare_geometric_jump_transitions(
     return obs_jump, targets_jump, valid_jump, is_absorbing
 
 
+def _compute_episodic_start_trace(is_start: jax.Array, done: jax.Array, gl: float) -> jax.Array:
+    """
+    Computes (gamma * lambda)^k along each trajectory (shape (T, B)), where k is the
+    number of steps elapsed since the last true episode start (is_start=True).
+    """
+    is_start_b = is_start > 0.5
+    prev_done = jnp.concatenate([jnp.zeros_like(done[:1] > 0.5), done[:-1] > 0.5], axis=0)
+
+    def _scan_start(prev_trace, step_data):
+        s_t, pd_t = step_data
+        trace_t = jnp.where(s_t, 1.0, jnp.where(pd_t, 0.0, gl * prev_trace))
+        return trace_t, trace_t
+
+    _, start_trace = jax.lax.scan(
+        _scan_start,
+        jnp.zeros(is_start.shape[1:], dtype=jnp.float32),
+        (is_start_b, prev_done),
+        reverse=False,
+    )
+    return start_trace
+
+
 def prepare_critic_transitions(
     critic_type: str,
     traj_batch,
@@ -291,7 +315,11 @@ def prepare_critic_transitions(
     For fitted, TD, and E(0) critics, returns traj_batch unmodified (targets and masks are first-class fields).
     """
     key = critic_type.lower()
-    if key in ["e_lambda", "elambda", "e_geometric", "paper_e_lambda", "paper_e_lambda_v_aux"]:
+    if key in [
+        "e_lambda", "elambda", "e_geometric",
+        "paper_e_lambda", "paper_e_lambda_v_aux",
+        "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
+    ]:
         obs_jump, targets_jump, valid_jump, is_absorbing = prepare_geometric_jump_transitions(
             traj_batch=traj_batch,
             targets=targets,
@@ -300,12 +328,17 @@ def prepare_critic_transitions(
             rng=rng,
             last_val=last_val,
         )
+        gl = gamma * e_lambda
+        tilde_gamma = (gamma * (1.0 - e_lambda)) / jnp.maximum(1.0 - gl, 1e-8)
+        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
+        start_weight = 0.25 * tilde_gamma * start_trace
         new_info = {
             **traj_batch.info,
             "obs_jump": obs_jump,
             "targets_jump": targets_jump,
             "valid_jump": valid_jump,
             "is_absorbing": is_absorbing,
+            "start_weight": start_weight,
         }
         return traj_batch._replace(info=new_info)
     else:
@@ -661,6 +694,7 @@ def _e_lambda_geometric_critic_loss_fn(
     targets,
     config,
     dirichlet_scale: float,
+    use_start_anchor: bool = False,
 ):
     """
     Shared geometric jumping E(lambda) MSE critic loss for Brax state-value PPO.
@@ -744,13 +778,18 @@ def _e_lambda_geometric_critic_loss_fn(
 
     magnitude_loss = magnitude_weight * jnp.mean(e_i ** 2)
     dirichlet_loss = dirichlet_weight * jnp.mean(diff_sq)
-    value_loss = magnitude_loss + dirichlet_loss + aux_loss
+    if use_start_anchor:
+        start_anchor_loss = jnp.mean(traj_batch.info["start_weight"] * (e_i ** 2))
+    else:
+        start_anchor_loss = 0.0
+    value_loss = magnitude_loss + dirichlet_loss + start_anchor_loss + aux_loss
     scaled_loss = vf_coef * value_loss
 
     return scaled_loss, {
         "val_loss": value_loss,
         "magnitude_loss": magnitude_loss,
         "dirichlet_loss": dirichlet_loss,
+        "start_anchor_loss": start_anchor_loss,
         "aux_mc_loss": aux_loss,
         "delta_mag": jnp.mean(jnp.abs(e_i)),
     }
@@ -766,7 +805,8 @@ def e_lambda_geometric_critic_loss_fn(
 ):
     """Geometric jumping tilde-E(lambda) MSE critic loss (dirichlet_weight = 0.5 * c_lambda)."""
     return _e_lambda_geometric_critic_loss_fn(
-        critic_params, actor_params, network, traj_batch, targets, config, dirichlet_scale=0.5
+        critic_params, actor_params, network, traj_batch, targets, config,
+        dirichlet_scale=0.5, use_start_anchor=False,
     )
 
 
@@ -778,9 +818,25 @@ def paper_e_lambda_geometric_critic_loss_fn(
     targets,
     config,
 ):
-    """Exact paper-scaled geometric jumping E(lambda) MSE critic loss (dirichlet_weight = 0.25 * c_lambda)."""
+    """Exact paper-scaled geometric jumping E(lambda) MSE critic loss without start anchor (dirichlet_weight = 0.25 * c_lambda)."""
     return _e_lambda_geometric_critic_loss_fn(
-        critic_params, actor_params, network, traj_batch, targets, config, dirichlet_scale=0.25
+        critic_params, actor_params, network, traj_batch, targets, config,
+        dirichlet_scale=0.25, use_start_anchor=False,
+    )
+
+
+def paper_anchor_e_lambda_geometric_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """Exact episodic paper-scaled geometric jumping E(lambda) MSE critic loss with start anchor (0.25 * c_lambda * (gl)^k)."""
+    return _e_lambda_geometric_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config,
+        dirichlet_scale=0.25, use_start_anchor=True,
     )
 
 
@@ -814,7 +870,7 @@ def _one_step_e_basic_critic_loss_fn(
             f"Unrecognized E_VARIANT '{config['E_VARIANT']}'. Expected one of ('aux', 'e_aux', 'fwd', 'naive')."
         )
 
-    start_weight = 0.25 * gamma
+    start_weight = 0.25 * gamma if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     diff_sq = jnp.where(true_terminal | is_timeout, e_i ** 2, inner_diff_sq)
@@ -835,7 +891,8 @@ def _one_step_e_basic_critic_loss_fn(
 
 
 def _one_step_e_critic_loss_fn(
-    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float
+    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float,
+    use_start_anchor: bool = True,
 ):
     """Shared 1-step E(0) / BSMC critic loss with surgical v_aux or basic fallback."""
     variant = config["E_VARIANT"].lower()
@@ -878,7 +935,7 @@ def _one_step_e_critic_loss_fn(
         e_phi_j = jnp.where(true_terminal, 0.0, aux_head_j)
         backward_sq = e_aux_backward_surrogate(aux_head_i, e_phi_j, v_j)
 
-    start_weight = 0.25 * gamma
+    start_weight = 0.25 * gamma if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     branch_v_i = (e_i - sg(e_j)) ** 2
@@ -925,11 +982,20 @@ def e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets
 
 
 def paper_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """Exact paper-scaled surgical auxiliary E(0) critic loss (weight_dir = 0.25 * gamma)."""
+    """Exact paper-scaled surgical auxiliary E(0) critic loss without start anchor (weight_dir = 0.25 * gamma)."""
     gamma = config["GAMMA"]
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
-        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.25 * gamma,
+        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.25 * gamma, use_start_anchor=False,
+    )
+
+
+def paper_anchor_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
+    """Exact episodic paper-scaled surgical auxiliary E(0) critic loss with start anchor (weight_dir = 0.25 * gamma, start_weight = 0.25 * gamma)."""
+    gamma = config["GAMMA"]
+    return _one_step_e_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config,
+        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.25 * gamma, use_start_anchor=True,
     )
 
 
@@ -1498,23 +1564,25 @@ def e_lambda_exact_critic_loss_fn(
     }
 
 
-def paper_e_lambda_exact_critic_loss_fn(
+def _paper_e_lambda_exact_critic_loss_fn(
     critic_params,
     actor_params,
     network,
     traj_batch,
     targets,
     config,
+    use_start_anchor: bool,
 ):
     """
     Exact paper-scaled scan E(lambda) (v_aux) critic loss on full-trajectory minibatches of shape (T, B_mb, ...).
     Analytically integrates out K ~ Geom(1 - gamma * lambda) for exact E(lambda) = 0.5*(1-c_lam)||e||^2 + 0.5*c_lam||e||_Dir^2:
       1. Forward MC anchor: 0.25 * (1 - c_lambda) * mean((G_t - v_t)^2)  -> grad = -0.5*(1 - c_lambda)*e_t * grad v_t
       2. Forward delta^lambda scan: 0.25 * mean((v_t - sg(v_t + delta_lambda_t))^2) -> grad = -0.5*delta_lambda_t * grad v_t
-         Sum of forward gradients = -((1 - c_lambda) e_t + 0.5*c_lambda * E_K[e_t - e_{t+K+1}]) * grad v_t
       3. Backward adjoint scan:
              0.5 * rot_omega * gamma * (1 - lambda) * (B_u - W_u * e_aux_u) * grad v_u.
-    Mathematically identical in expectation over K to paper_e_lambda_geometric_critic_loss_fn (variant='aux').
+      4. Optional episodic start anchor (use_start_anchor=True):
+             0.25 * c_lambda * mean((gamma * lambda)^k * (G_t - v_t)^2)
+         which restores the exact matrix gradient of 0.5 * e^T D (I - c_lambda P_lambda) e in episodic MDPs.
     """
     full_params = {"params": {**actor_params, **critic_params}}
     sg = jax.lax.stop_gradient
@@ -1544,7 +1612,8 @@ def paper_e_lambda_exact_critic_loss_fn(
 
     # 1. Forward MC anchor: grad = -0.5 * (1 - c_lambda) * e_t * grad v_t
     targets_i = targets if targets is not None else traj_batch.targets
-    mc_anchor_loss = 0.25 * (1.0 - tilde_gamma) * jnp.mean(jnp.square(targets_i - v))
+    sq_err = jnp.square(targets_i - v)
+    mc_anchor_loss = 0.25 * (1.0 - tilde_gamma) * jnp.mean(sq_err)
 
     # 2. Forward delta^lambda reverse scan: grad = -0.5 * delta_lambda_t * grad v_t
     delta_1step = traj_batch.reward + gamma * bootstrap_mask * v_next - v
@@ -1590,10 +1659,17 @@ def paper_e_lambda_exact_critic_loss_fn(
     bwd_coeff = sg(0.5 * rot_omega * gamma * (1.0 - lmbda) * (B_trace - W_trace * e_aux))
     bwd_loss = jnp.mean(bwd_coeff * v)
 
-    # 4. Auxiliary value head regression loss
+    # 4. Optional episodic start anchor: 0.25 * c_lambda * mean((gamma * lambda)^k * (G_t - v_t)^2)
+    if use_start_anchor:
+        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
+        start_anchor_loss = 0.25 * tilde_gamma * jnp.mean(start_trace * sq_err)
+    else:
+        start_anchor_loss = 0.0
+
+    # 5. Auxiliary value head regression loss
     aux_loss = compute_aux_head_loss(v_aux, traj_batch.aux_targets, aux_coef=aux_coef)
 
-    value_loss = mc_anchor_loss + fwd_loss + bwd_loss + aux_loss
+    value_loss = mc_anchor_loss + fwd_loss + bwd_loss + start_anchor_loss + aux_loss
     scaled_loss = vf_coef * value_loss
 
     return scaled_loss, {
@@ -1601,9 +1677,38 @@ def paper_e_lambda_exact_critic_loss_fn(
         "mc_anchor_loss": mc_anchor_loss,
         "fwd_loss": fwd_loss,
         "bwd_loss": bwd_loss,
+        "start_anchor_loss": start_anchor_loss,
         "aux_mc_loss": aux_loss,
         "delta_mag": jnp.mean(jnp.abs(delta_lambda)),
     }
+
+
+def paper_e_lambda_exact_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """Exact paper-scaled scan E(lambda) without start anchor."""
+    return _paper_e_lambda_exact_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config, use_start_anchor=False
+    )
+
+
+def paper_anchor_e_lambda_exact_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """Exact episodic paper-scaled scan E(lambda) with start anchor (0.25 * c_lambda * (gl)^k)."""
+    return _paper_e_lambda_exact_critic_loss_fn(
+        critic_params, actor_params, network, traj_batch, targets, config, use_start_anchor=True
+    )
 
 
 SPLIT_CRITIC_LOSS_FNS = {
@@ -1621,6 +1726,8 @@ SPLIT_CRITIC_LOSS_FNS = {
     "e_0_v_aux": e_0_critic_loss_fn,
     "paper_e_0": paper_e_0_critic_loss_fn,
     "paper_e_0_v_aux": paper_e_0_critic_loss_fn,
+    "paper_anchor_e_0": paper_anchor_e_0_critic_loss_fn,
+    "paper_anchor_e_0_v_aux": paper_anchor_e_0_critic_loss_fn,
     "e_0_basic": e_0_basic_critic_loss_fn,
     "e_basic": e_0_basic_critic_loss_fn,
     "e_0_biased": e_0_basic_critic_loss_fn,
@@ -1636,6 +1743,9 @@ SPLIT_CRITIC_LOSS_FNS = {
     "paper_e_lambda": paper_e_lambda_geometric_critic_loss_fn,
     "paper_e_lambda_v_aux": paper_e_lambda_geometric_critic_loss_fn,
     "paper_e_lambda_exact": paper_e_lambda_exact_critic_loss_fn,
+    "paper_anchor_e_lambda": paper_anchor_e_lambda_geometric_critic_loss_fn,
+    "paper_anchor_e_lambda_v_aux": paper_anchor_e_lambda_geometric_critic_loss_fn,
+    "paper_anchor_e_lambda_exact": paper_anchor_e_lambda_exact_critic_loss_fn,
     "e_geometric": e_lambda_geometric_critic_loss_fn,
     "elambda": e_lambda_geometric_critic_loss_fn,
     "bsmc": bsmc_critic_loss_fn,

@@ -92,6 +92,11 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#10b981",
         "ls": "--",
     },
+    "paper_anchor_e_0_v_aux": {
+        "label": "Paper E(0) (Anchor)",
+        "color": "#047857",
+        "ls": "-.",
+    },
     "e_0_rot_gated": {
         "label": "E(0) (Rot-Gated)",
         "color": "#0d9488",
@@ -131,6 +136,16 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "label": "Paper E(λ)",
         "color": "#c026d3",
         "ls": "--",
+    },
+    "paper_anchor_e_lambda_v_aux": {
+        "label": "Paper E(λ) (Geom, Anchor)",
+        "color": "#9333ea",
+        "ls": "-.",
+    },
+    "paper_anchor_e_lambda_exact": {
+        "label": "Paper E(λ) (Anchor)",
+        "color": "#9333ea",
+        "ls": "-.",
     },
     "e_lambda_rot_gated": {
         "label": "E(λ) (Rot-Gated)",
@@ -1694,7 +1709,9 @@ def _generate_per_lambda_head_to_head_suite(
     """Q4 & Q5: Head-to-head comparison of E(lambda) and BSMC vs TD/SARSA per lambda."""
     lam_methods = [
         m for m in [
-            "e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda_v_aux", "paper_e_lambda_exact",
+            "e_lambda_v_aux", "e_lambda_exact",
+            "paper_e_lambda_v_aux", "paper_e_lambda_exact",
+            "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact",
             "e_lambda_rot_gated", "bsmc_v_aux", "tdrc_lambda", "tdc_lambda",
             "bsmc_fwd", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double", "bsmc_bilinear_v_aux",
         ]
@@ -1812,7 +1829,7 @@ def _generate_per_lambda_head_to_head_suite(
     plt.close()
 
     # 2. Per-env AUC vs lambda curves (Baseline + E(lambda) + Rot-Gated + BSMC + TDC/TDRC, plus λ=0 when 1-step variants are present)
-    has_zero_pt = any(k in method_keys for k in ("td_0", "e_0_v_aux", "paper_e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0"))
+    has_zero_pt = any(k in method_keys for k in ("td_0", "e_0_v_aux", "paper_e_0_v_aux", "paper_anchor_e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0"))
     curve_lambdas = ([0.0] + lambdas) if has_zero_pt else lambdas
     zero_map = {
         "td_lambda": "td_0",
@@ -1820,6 +1837,8 @@ def _generate_per_lambda_head_to_head_suite(
         "e_lambda_exact": "e_0_v_aux",
         "paper_e_lambda_v_aux": "paper_e_0_v_aux",
         "paper_e_lambda_exact": "paper_e_0_v_aux",
+        "paper_anchor_e_lambda_v_aux": "paper_anchor_e_0_v_aux",
+        "paper_anchor_e_lambda_exact": "paper_anchor_e_0_v_aux",
         "e_lambda_rot_gated": "e_0_rot_gated",
         "tdc_lambda": "tdc_0",
         "tdrc_lambda": "tdrc_0",

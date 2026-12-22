@@ -39,6 +39,7 @@ def _method_critic_type(method_key: str) -> str:
         "sarsa_lambda": "sarsa_lambda",
         "e_0_v_aux": "e_0_v_aux",
         "paper_e_0_v_aux": "paper_e_0_v_aux",
+        "paper_anchor_e_0_v_aux": "paper_anchor_e_0_v_aux",
         "e_0_rot_gated": "e_0",
         "e_0_bilinear": "e_0_bilinear",
         "e_0_dir_marg": "e_0_dir_marg",
@@ -47,6 +48,8 @@ def _method_critic_type(method_key: str) -> str:
         "e_lambda_exact": "e_lambda_exact",
         "paper_e_lambda_v_aux": "paper_e_lambda_v_aux",
         "paper_e_lambda_exact": "paper_e_lambda_exact",
+        "paper_anchor_e_lambda_v_aux": "paper_anchor_e_lambda_v_aux",
+        "paper_anchor_e_lambda_exact": "paper_anchor_e_lambda_exact",
         "e_lambda_rot_gated": "e_lambda",
         "bsmc_v_aux": "bsmc_v_aux",
         "bsmc_fwd": "bsmc",
@@ -67,13 +70,13 @@ def _method_critic_type(method_key: str) -> str:
 def _method_lambda_key(method_key: str) -> str | None:
     if method_key in ("td_lambda", "pqn", "sarsa_lambda"):
         return "VALUE_LAMBDA"
-    if method_key in ("e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda_v_aux", "paper_e_lambda_exact", "e_lambda_rot_gated"):
+    if method_key in ("e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda_v_aux", "paper_e_lambda_exact", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact", "e_lambda_rot_gated"):
         return "E_LAMBDA"
     if method_key in ("bsmc_v_aux", "bsmc_fwd", "bsmc_double_pi", "bsmc_bilinear_v_aux", "bsmc_dir_marg", "bsmc_dir_double"):
         return "BSMC_LAMBDA"
     if method_key in ("tdrc_lambda", "tdc_lambda"):
         return "TDRC_LAMBDA"
-    if method_key in ("e_0_v_aux", "paper_e_0_v_aux", "e_0_rot_gated", "e_0_bilinear", "e_0_dir_marg", "e_0_dir_double", "td_0", "tdrc_0", "tdc_0", "mc", "msbe"):
+    if method_key in ("e_0_v_aux", "paper_e_0_v_aux", "paper_anchor_e_0_v_aux", "e_0_rot_gated", "e_0_bilinear", "e_0_dir_marg", "e_0_dir_double", "td_0", "tdrc_0", "tdc_0", "mc", "msbe"):
         return None
     raise ValueError(f"Unknown canonical method_key '{method_key}'.")
 
@@ -138,10 +141,14 @@ def _apply_params(
         cfg["CRITIC_TYPE"] = "e_0"
     elif is_v_ppo and method_key == "paper_e_0_v_aux":
         cfg["CRITIC_TYPE"] = "paper_e_0"
+    elif is_v_ppo and method_key == "paper_anchor_e_0_v_aux":
+        cfg["CRITIC_TYPE"] = "paper_anchor_e_0"
     elif is_v_ppo and method_key in ("e_lambda_v_aux", "e_lambda_rot_gated"):
         cfg["CRITIC_TYPE"] = "e_lambda"
     elif is_v_ppo and method_key == "paper_e_lambda_v_aux":
         cfg["CRITIC_TYPE"] = "paper_e_lambda"
+    elif is_v_ppo and method_key == "paper_anchor_e_lambda_v_aux":
+        cfg["CRITIC_TYPE"] = "paper_anchor_e_lambda"
     elif is_v_ppo and method_key == "bsmc_v_aux":
         cfg["CRITIC_TYPE"] = "bsmc"
     else:

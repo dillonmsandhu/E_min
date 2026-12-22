@@ -104,7 +104,12 @@ def make_train(base_config):
         rot_probe_envs = int(config["ROT_PROBE_ENVS"])
         rot_lambda = (
             float(config["E_LAMBDA"])
-            if c_type in ("e_lambda", "e_lambda_v_aux", "paper_e_lambda", "paper_e_lambda_v_aux", "elambda", "e_geometric")
+            if c_type in (
+                "e_lambda", "e_lambda_v_aux",
+                "paper_e_lambda", "paper_e_lambda_v_aux",
+                "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
+                "elambda", "e_geometric",
+            )
             else 0.0
         )
         if rot_gate_enabled and not (0.0 < rot_gate_tau <= 1.0):
