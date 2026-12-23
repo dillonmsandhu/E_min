@@ -32,6 +32,7 @@ from scripts.sweep_standard_plotting import (
 def _method_critic_type(method_key: str) -> str:
     mapping = {
         "td_lambda": "fitted",
+        "live_td_lambda": "live_td_lambda",
         "td_0": "td_0",
         "mc": "fitted",
         "msbe": "msbe",
@@ -68,7 +69,7 @@ def _method_critic_type(method_key: str) -> str:
 
 
 def _method_lambda_key(method_key: str) -> str | None:
-    if method_key in ("td_lambda", "pqn", "sarsa_lambda"):
+    if method_key in ("td_lambda", "live_td_lambda", "pqn", "sarsa_lambda"):
         return "VALUE_LAMBDA"
     if method_key in ("e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda_v_aux", "paper_e_lambda_exact", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact", "e_lambda_rot_gated"):
         return "E_LAMBDA"
@@ -159,7 +160,7 @@ def _apply_params(
     else:
         cfg["ROT_GATE_ENABLED"] = False
 
-    if method_key in ("pqn", "e_0_bilinear", "e_0_dir_marg", "e_0_dir_double", "td_0", "mc", "msbe", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double"):
+    if method_key in ("pqn", "live_td_lambda", "e_0_bilinear", "e_0_dir_marg", "e_0_dir_double", "td_0", "mc", "msbe", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double"):
         cfg["E_VARIANT"] = "naive"
     elif method_key == "bsmc_fwd":
         cfg["E_VARIANT"] = "fwd"

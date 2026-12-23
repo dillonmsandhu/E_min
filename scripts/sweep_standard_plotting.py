@@ -37,6 +37,11 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#2563eb",
         "ls": "-",
     },
+    "live_td_lambda": {
+        "label": "Live TD(λ)",
+        "color": "#1d4ed8",
+        "ls": "-.",
+    },
     "td_0": {
         "label": "TD(0)",
         "color": "#0891b2",
@@ -93,9 +98,9 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "ls": "--",
     },
     "paper_anchor_e_0_v_aux": {
-        "label": "Paper E(0) (Anchor)",
-        "color": "#047857",
-        "ls": "-.",
+        "label": "E(0)",
+        "color": "#059669",
+        "ls": "-",
     },
     "e_0_rot_gated": {
         "label": "E(0) (Rot-Gated)",
@@ -138,14 +143,14 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "ls": "--",
     },
     "paper_anchor_e_lambda_v_aux": {
-        "label": "Paper E(λ) (Geom, Anchor)",
-        "color": "#9333ea",
-        "ls": "-.",
+        "label": "E(λ) (Geom)",
+        "color": "#7c3aed",
+        "ls": "-",
     },
     "paper_anchor_e_lambda_exact": {
-        "label": "Paper E(λ) (Anchor)",
-        "color": "#9333ea",
-        "ls": "-.",
+        "label": "E(λ)",
+        "color": "#7c3aed",
+        "ls": "-",
     },
     "e_lambda_rot_gated": {
         "label": "E(λ) (Rot-Gated)",
@@ -1712,7 +1717,7 @@ def _generate_per_lambda_head_to_head_suite(
             "e_lambda_v_aux", "e_lambda_exact",
             "paper_e_lambda_v_aux", "paper_e_lambda_exact",
             "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact",
-            "e_lambda_rot_gated", "bsmc_v_aux", "tdrc_lambda", "tdc_lambda",
+            "e_lambda_rot_gated", "bsmc_v_aux", "live_td_lambda", "tdrc_lambda", "tdc_lambda",
             "bsmc_fwd", "bsmc_double_pi", "bsmc_dir_marg", "bsmc_dir_double", "bsmc_bilinear_v_aux",
         ]
         if m in method_keys
@@ -1833,6 +1838,7 @@ def _generate_per_lambda_head_to_head_suite(
     curve_lambdas = ([0.0] + lambdas) if has_zero_pt else lambdas
     zero_map = {
         "td_lambda": "td_0",
+        "live_td_lambda": "td_0",
         "e_lambda_v_aux": "e_0_v_aux",
         "e_lambda_exact": "e_0_v_aux",
         "paper_e_lambda_v_aux": "paper_e_0_v_aux",
@@ -1892,7 +1898,10 @@ def _generate_per_lambda_head_to_head_suite(
         "per_lambda_head_to_head",
     )
 
-    primary_e_key = "e_lambda_exact" if "e_lambda_exact" in lam_methods else ("e_lambda_v_aux" if "e_lambda_v_aux" in lam_methods else None)
+    primary_e_key = next(
+        (k for k in ("paper_anchor_e_lambda_exact", "paper_anchor_e_lambda_v_aux", "e_lambda_exact", "e_lambda_v_aux") if k in lam_methods),
+        None,
+    )
     if primary_e_key is not None:
         e_lbl = get_algo_meta(primary_e_key)["label"]
         _render_per_lambda_env_grid(

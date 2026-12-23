@@ -114,7 +114,7 @@ def get_critic_target_lambda(config: dict) -> float:
         return 0.0
     elif critic_type in ["fitted_gae"]:
         return config.get("VALUE_LAMBDA", config.get("GAE_LAMBDA", 0.95))
-    elif critic_type in ["fitted", "ppo", "sarsa", "sarsa_lambda", "td_lambda"]:
+    elif critic_type in ["fitted", "ppo", "sarsa", "sarsa_lambda", "td_lambda", "live_td_lambda"]:
         return config.get("VALUE_LAMBDA", config["GAE_LAMBDA"])
     else:
         raise ValueError(f"Unrecognized CRITIC_TYPE '{critic_type}'.")
@@ -1332,6 +1332,71 @@ def _aux_l2_penalty(critic_params):
     return sum(aux_sq_terms)
 
 
+def live_td_lambda_critic_loss_fn(
+    critic_params,
+    actor_params,
+    network,
+    traj_batch,
+    targets,
+    config,
+):
+    """
+    Online (live-target) semi-gradient TD(lambda) on full-trajectory minibatches of shape (T, B_mb, ...).
+    Recomputes delta^lambda inside the minibatch step via a reverse jax.lax.scan (identical scan to
+    tdrc_lambda_critic_loss_fn and e_lambda_exact_critic_loss_fn) and applies stop-gradient to the
+    bootstrapped target v + delta_lambda (no auxiliary network, no gradient correction):
+        L_w = 0.5 * mean( (v - sg(v + delta_lambda))^2 )
+        -grad_w L_w = delta_lambda * grad_w v(s_t).
+    """
+    full_params = {"params": {**actor_params, **critic_params}}
+    sg = jax.lax.stop_gradient
+
+    gamma = config["GAMMA"]
+    lmbda = config["VALUE_LAMBDA"]
+    vf_coef = config["VF_COEF"]
+    gl = gamma * lmbda
+
+    v = network.apply(full_params, traj_batch.obs, method=network.value)
+    timeout_next_v = network.apply(full_params, traj_batch.next_obs, method=network.value)
+    if v.ndim > traj_batch.reward.ndim:
+        v = v.squeeze(-1)
+    if timeout_next_v.ndim > traj_batch.reward.ndim:
+        timeout_next_v = timeout_next_v.squeeze(-1)
+
+    is_timeout = traj_batch.is_timeout > 0.5
+    done = traj_batch.done > 0.5
+    true_terminal = done & ~is_timeout
+
+    regular_next_v = jnp.concatenate([v[1:], timeout_next_v[-1:]], axis=0)
+    v_next = jnp.where(is_timeout, timeout_next_v, regular_next_v)
+
+    bootstrap_mask = 1.0 - true_terminal.astype(jnp.float32)
+    boundary_mask = 1.0 - done.astype(jnp.float32)
+
+    delta_1step = traj_batch.reward + gamma * bootstrap_mask * v_next - v
+
+    def _scan_delta_lambda(next_dl, step_data):
+        d_t, b_mask = step_data
+        dl_t = d_t + gl * b_mask * next_dl
+        return dl_t, dl_t
+
+    _, delta_lambda = jax.lax.scan(
+        _scan_delta_lambda,
+        jnp.zeros_like(delta_1step[0]),
+        (delta_1step, boundary_mask),
+        reverse=True,
+        unroll=16,
+    )
+
+    value_loss = 0.5 * jnp.mean(jnp.square(v - sg(v + delta_lambda)))
+    scaled_loss = vf_coef * value_loss
+
+    return scaled_loss, {
+        "val_loss": value_loss,
+        "delta_mag": jnp.mean(jnp.abs(delta_lambda)),
+    }
+
+
 def tdrc_0_critic_loss_fn(
     critic_params,
     actor_params,
@@ -1719,6 +1784,7 @@ SPLIT_CRITIC_LOSS_FNS = {
     "td": td_0_critic_loss_fn,
     "td_0": td_0_critic_loss_fn,
     "td0": td_0_critic_loss_fn,
+    "live_td_lambda": live_td_lambda_critic_loss_fn,
     "online_td0": td_0_critic_loss_fn,
     "semi_gradient_td0": td_0_critic_loss_fn,
     "classic_td": td_0_critic_loss_fn,

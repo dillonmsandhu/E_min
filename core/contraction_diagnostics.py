@@ -54,7 +54,7 @@ def resolve_diagnostic_lambda(critic_type: str, config: dict) -> float:
         return 0.0
     if c_type in ("tdrc_lambda", "tdc_lambda"):
         return float(config["TDRC_LAMBDA"])
-    if c_type in ("fitted", "td_lambda", "sarsa_lambda"):
+    if c_type in ("fitted", "td_lambda", "live_td_lambda", "sarsa_lambda"):
         return float(config["VALUE_LAMBDA"])
     if c_type in ("e_lambda", "e_lambda_v_aux", "e_lambda_exact", "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact", "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact"):
         return float(config["E_LAMBDA"])

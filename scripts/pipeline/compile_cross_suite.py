@@ -45,6 +45,7 @@ SUITE_STYLES: dict[str, dict[str, str]] = {
 DEFAULT_AGG_EXCLUDE_SUITES: tuple[str, ...] = ("mjx_dmc_diag", "brax_traj_mb")
 LAMBDA_DEPENDENT_METHODS: frozenset[str] = frozenset({
     "td_lambda",
+    "live_td_lambda",
     "tdc_lambda",
     "tdrc_lambda",
     "e_lambda_v_aux",
@@ -66,7 +67,11 @@ def _to_float(val: Any) -> float:
         return float("nan")
 
 
-def load_all_csvs(out_root: str, suites: list[str] | None = None) -> list[dict[str, Any]]:
+def load_all_csvs(
+    out_root: str,
+    suites: list[str] | None = None,
+    use_paper_anchor_e: bool = False,
+) -> list[dict[str, Any]]:
     pattern = os.path.join(out_root, "*", "stage2_eval", "data", "cross_suite_summary.csv")
     paths = sorted(glob.glob(pattern))
     if not paths:
@@ -74,11 +79,32 @@ def load_all_csvs(out_root: str, suites: list[str] | None = None) -> list[dict[s
 
     rows: list[dict[str, Any]] = []
     for path in paths:
+        dir_suite = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path))))
+        if suites and dir_suite not in suites:
+            continue
         with open(path, "r", newline="") as f:
             reader = csv.DictReader(f)
             for r in reader:
+                if r["suite"] != dir_suite:
+                    continue
                 if suites and r["suite"] not in suites:
                     continue
+                if use_paper_anchor_e:
+                    m = r["method"]
+                    if m in ("e_0_v_aux", "e_lambda_v_aux", "e_lambda_exact",
+                             "paper_e_0_v_aux", "paper_e_lambda_v_aux", "paper_e_lambda_exact"):
+                        continue
+                    if m == "paper_anchor_e_0_v_aux":
+                        r = {**r, "method": "e_0_v_aux"}
+                    elif m == "paper_anchor_e_lambda_v_aux":
+                        r = {**r, "method": "e_lambda_v_aux"}
+                    elif m == "paper_anchor_e_lambda_exact":
+                        r = {**r, "method": "e_lambda_exact"}
+                        rows.append(r)
+                        # Also alias as e_lambda_v_aux when brax_traj_mb is explicitly requested in cross-suite items
+                        if suites and "brax_traj_mb" in suites and r["suite"] == "brax_traj_mb":
+                            rows.append({**r, "method": "e_lambda_v_aux"})
+                        continue
                 rows.append(r)
     return rows
 
@@ -660,7 +686,7 @@ def _generate_item5_all_variants(rows: list[dict[str, Any]], save_dir: str, excl
     if not global_rows:
         return
 
-    suites_present = [s for s in ["atari", "brax", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "minatar_pooled"] if any(r["suite"] == s for r in global_rows)]
+    suites_present = [s for s in ["atari", "brax", "brax_traj_mb", "gymnax", "mjx_dmc", "mjx_dmc_diag", "mjx_locomotion", "minatar", "minatar_pooled"] if any(r["suite"] == s for r in global_rows)]
     cols = suites_present + ["ALL"]
 
     stats: dict[tuple[str, str], dict[str, Any]] = {}
@@ -1644,6 +1670,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--out_root", type=str, default="results/pipeline")
     p.add_argument("--suites", nargs="+", default=None, help="Optional subset of suites to compile")
     p.add_argument("--save_dir", type=str, default=None)
+    p.add_argument("--use_paper_anchor_e", action="store_true", help="Map paper_anchor_e_* to primary E methods")
     return p
 
 
@@ -1652,7 +1679,12 @@ def main() -> None:
     save_dir = args.save_dir or os.path.join(args.out_root, "cross_suite")
     os.makedirs(save_dir, exist_ok=True)
 
-    rows = load_all_csvs(args.out_root, suites=args.suites)
+    rows = load_all_csvs(args.out_root, suites=args.suites, use_paper_anchor_e=args.use_paper_anchor_e)
+    agg_exclude = (
+        tuple(s for s in DEFAULT_AGG_EXCLUDE_SUITES if s not in args.suites)
+        if args.suites
+        else DEFAULT_AGG_EXCLUDE_SUITES
+    )
     if not rows:
         print("No rows loaded; exiting.")
         return
@@ -1751,20 +1783,24 @@ def main() -> None:
     _plot_item1_overall_e_vs_td_lambda(
         rows=rows,
         out_pdf=os.path.join(save_dir, "item1_overall_e_vs_td_lambda.pdf"),
+        exclude_suites=agg_exclude,
     )
     _plot_item1b_overall_e0_vs_mc(
         rows=rows,
         out_pdf=os.path.join(save_dir, "item1b_overall_e0_vs_mc.pdf"),
+        exclude_suites=agg_exclude,
     )
     _plot_item1c_overall_e08_vs_td08(
         rows=rows,
         out_pdf=os.path.join(save_dir, "item1c_overall_e08_vs_td08.pdf"),
+        exclude_suites=agg_exclude,
     )
     _plot_item2_per_lambda_e_vs_td(
         rows=rows,
         out_pdf=os.path.join(save_dir, "item2_per_lambda_e_vs_td.pdf"),
+        exclude_suites=agg_exclude,
     )
-    _generate_item5_all_variants(rows=rows, save_dir=save_dir)
+    _generate_item5_all_variants(rows=rows, save_dir=save_dir, exclude_suites=agg_exclude)
     _generate_traj_mb_master_table(rows=rows, save_dir=save_dir)
     _generate_traj_mb_matched_lambda(rows=rows, save_dir=save_dir)
     _generate_strongest_e_vs_td_brax(out_root=args.out_root, rows=rows, save_dir=save_dir)

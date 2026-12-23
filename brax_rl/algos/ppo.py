@@ -88,7 +88,7 @@ def make_train(config):
         target_lambda = get_critic_target_lambda(config)
         is_tdrc = c_type in ("tdrc_0", "tdc_0", "tdrc_lambda", "tdc_lambda")
         uses_seq_minibatch = (
-            c_type in ("tdrc_lambda", "tdc_lambda", "e_lambda_exact", "paper_e_lambda_exact", "paper_anchor_e_lambda_exact")
+            c_type in ("tdrc_lambda", "tdc_lambda", "live_td_lambda", "e_lambda_exact", "paper_e_lambda_exact", "paper_anchor_e_lambda_exact")
             or bool(config.get("FORCE_TRAJ_MINIBATCH", False))
         )
         uses_aux = is_tdrc or (
