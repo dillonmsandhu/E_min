@@ -92,10 +92,12 @@ def get_critic_target_lambda(config: dict) -> float:
     if critic_type in [
         "e_0", "e_0_q", "e_0_basic", "e_basic", "e_0_biased", "e_biased", "e0", "e",
         "e_0_v_aux", "e_0_bilinear",
+        "pre_12_23_e_0", "pre_12_23_e_0_v_aux",
         "paper_e_0", "paper_e_0_v_aux",
         "paper_anchor_e_0", "paper_anchor_e_0_v_aux",
         "sampled_e", "surgical_v_aux", "surgical",
         "e_lambda", "e_lambda_q", "e_lambda_v_aux", "e_lambda_exact", "elambda", "e_geometric",
+        "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux", "pre_12_23_e_lambda_exact",
         "paper_e_lambda", "paper_e_lambda_v_aux", "paper_e_lambda_exact",
         "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact",
         "bsmc", "bsmc_v_aux", "bsmc_double_pi", "bsmc_bilinear_v_aux",
@@ -316,7 +318,8 @@ def prepare_critic_transitions(
     """
     key = critic_type.lower()
     if key in [
-        "e_lambda", "elambda", "e_geometric",
+        "e_lambda", "e_lambda_v_aux", "elambda", "e_geometric",
+        "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
         "paper_e_lambda", "paper_e_lambda_v_aux",
         "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
     ]:
@@ -795,7 +798,7 @@ def _e_lambda_geometric_critic_loss_fn(
     }
 
 
-def e_lambda_geometric_critic_loss_fn(
+def pre_12_23_e_lambda_geometric_critic_loss_fn(
     critic_params,
     actor_params,
     network,
@@ -803,7 +806,7 @@ def e_lambda_geometric_critic_loss_fn(
     targets,
     config,
 ):
-    """Geometric jumping tilde-E(lambda) MSE critic loss (dirichlet_weight = 0.5 * c_lambda)."""
+    """Archived pre-12/23 geometric jumping tilde-E(lambda) MSE critic loss (2x Dirichlet: 0.5 * c_lambda, no start anchor)."""
     return _e_lambda_geometric_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
         dirichlet_scale=0.5, use_start_anchor=False,
@@ -825,7 +828,7 @@ def paper_e_lambda_geometric_critic_loss_fn(
     )
 
 
-def paper_anchor_e_lambda_geometric_critic_loss_fn(
+def e_lambda_geometric_critic_loss_fn(
     critic_params,
     actor_params,
     network,
@@ -833,11 +836,14 @@ def paper_anchor_e_lambda_geometric_critic_loss_fn(
     targets,
     config,
 ):
-    """Exact episodic paper-scaled geometric jumping E(lambda) MSE critic loss with start anchor (0.25 * c_lambda * (gl)^k)."""
+    """Exact episodic paper-scaled geometric jumping E(lambda) MSE critic loss (dirichlet_weight = 0.25 * c_lambda, start anchor = 0.25 * c_lambda * (gl)^k)."""
     return _e_lambda_geometric_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
         dirichlet_scale=0.25, use_start_anchor=True,
     )
+
+
+paper_anchor_e_lambda_geometric_critic_loss_fn = e_lambda_geometric_critic_loss_fn
 
 
 def _one_step_e_basic_critic_loss_fn(
@@ -972,12 +978,12 @@ def e_0_basic_critic_loss_fn(critic_params, actor_params, network, traj_batch, t
     )
 
 
-def e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """Surgical auxiliary E(0) critic loss matching tilde-E(lambda=0) for Brax state-value PPO."""
+def pre_12_23_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
+    """Archived pre-12/23 surgical auxiliary tilde-E(0) critic loss (2x Dirichlet: weight_dir = 0.5 * gamma)."""
     gamma = config["GAMMA"]
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
-        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.5 * gamma,
+        weight_mc=0.5 * (1.0 - gamma), weight_dir=0.5 * gamma, use_start_anchor=True,
     )
 
 
@@ -990,13 +996,16 @@ def paper_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, t
     )
 
 
-def paper_anchor_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """Exact episodic paper-scaled surgical auxiliary E(0) critic loss with start anchor (weight_dir = 0.25 * gamma, start_weight = 0.25 * gamma)."""
+def e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
+    """Exact episodic paper-scaled surgical auxiliary E(0) critic loss (weight_dir = 0.25 * gamma, start_weight = 0.25 * gamma)."""
     gamma = config["GAMMA"]
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
         weight_mc=0.5 * (1.0 - gamma), weight_dir=0.25 * gamma, use_start_anchor=True,
     )
+
+
+paper_anchor_e_0_critic_loss_fn = e_0_critic_loss_fn
 
 
 def bsmc_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
@@ -1523,7 +1532,7 @@ def tdrc_lambda_critic_loss_fn(
     }
 
 
-def e_lambda_exact_critic_loss_fn(
+def pre_12_23_e_lambda_exact_critic_loss_fn(
     critic_params,
     actor_params,
     network,
@@ -1762,7 +1771,7 @@ def paper_e_lambda_exact_critic_loss_fn(
     )
 
 
-def paper_anchor_e_lambda_exact_critic_loss_fn(
+def e_lambda_exact_critic_loss_fn(
     critic_params,
     actor_params,
     network,
@@ -1774,6 +1783,9 @@ def paper_anchor_e_lambda_exact_critic_loss_fn(
     return _paper_e_lambda_exact_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config, use_start_anchor=True
     )
+
+
+paper_anchor_e_lambda_exact_critic_loss_fn = e_lambda_exact_critic_loss_fn
 
 
 SPLIT_CRITIC_LOSS_FNS = {
@@ -1790,6 +1802,8 @@ SPLIT_CRITIC_LOSS_FNS = {
     "classic_td": td_0_critic_loss_fn,
     "e_0": e_0_critic_loss_fn,
     "e_0_v_aux": e_0_critic_loss_fn,
+    "pre_12_23_e_0": pre_12_23_e_0_critic_loss_fn,
+    "pre_12_23_e_0_v_aux": pre_12_23_e_0_critic_loss_fn,
     "paper_e_0": paper_e_0_critic_loss_fn,
     "paper_e_0_v_aux": paper_e_0_critic_loss_fn,
     "paper_anchor_e_0": paper_anchor_e_0_critic_loss_fn,
@@ -1806,6 +1820,9 @@ SPLIT_CRITIC_LOSS_FNS = {
     "e_lambda": e_lambda_geometric_critic_loss_fn,
     "e_lambda_v_aux": e_lambda_geometric_critic_loss_fn,
     "e_lambda_exact": e_lambda_exact_critic_loss_fn,
+    "pre_12_23_e_lambda": pre_12_23_e_lambda_geometric_critic_loss_fn,
+    "pre_12_23_e_lambda_v_aux": pre_12_23_e_lambda_geometric_critic_loss_fn,
+    "pre_12_23_e_lambda_exact": pre_12_23_e_lambda_exact_critic_loss_fn,
     "paper_e_lambda": paper_e_lambda_geometric_critic_loss_fn,
     "paper_e_lambda_v_aux": paper_e_lambda_geometric_critic_loss_fn,
     "paper_e_lambda_exact": paper_e_lambda_exact_critic_loss_fn,

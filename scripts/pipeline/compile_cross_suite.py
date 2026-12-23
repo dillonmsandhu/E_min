@@ -50,6 +50,8 @@ LAMBDA_DEPENDENT_METHODS: frozenset[str] = frozenset({
     "tdrc_lambda",
     "e_lambda_v_aux",
     "e_lambda_exact",
+    "pre_12_23_e_lambda_v_aux",
+    "pre_12_23_e_lambda_exact",
     "paper_e_lambda_v_aux",
     "paper_e_lambda_exact",
     "paper_anchor_e_lambda_v_aux",

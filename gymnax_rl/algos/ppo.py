@@ -106,6 +106,7 @@ def make_train(base_config):
             float(config["E_LAMBDA"])
             if c_type in (
                 "e_lambda", "e_lambda_v_aux",
+                "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
                 "paper_e_lambda", "paper_e_lambda_v_aux",
                 "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
                 "elambda", "e_geometric",

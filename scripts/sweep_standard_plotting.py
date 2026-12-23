@@ -92,6 +92,11 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "color": "#059669",
         "ls": "-",
     },
+    "pre_12_23_e_0_v_aux": {
+        "label": "pre_12_23_E(0)",
+        "color": "#f59e0b",
+        "ls": "--",
+    },
     "paper_e_0_v_aux": {
         "label": "Paper E(0)",
         "color": "#10b981",
@@ -131,6 +136,16 @@ ALGO_REGISTRY: dict[str, dict[str, str]] = {
         "label": "E(λ)",
         "color": "#7c3aed",
         "ls": "-",
+    },
+    "pre_12_23_e_lambda_v_aux": {
+        "label": "pre_12_23_E(λ) (Geom)",
+        "color": "#f59e0b",
+        "ls": "--",
+    },
+    "pre_12_23_e_lambda_exact": {
+        "label": "pre_12_23_E(λ)",
+        "color": "#f59e0b",
+        "ls": "--",
     },
     "paper_e_lambda_v_aux": {
         "label": "Paper E(λ) (Geom)",
@@ -1715,6 +1730,7 @@ def _generate_per_lambda_head_to_head_suite(
     lam_methods = [
         m for m in [
             "e_lambda_v_aux", "e_lambda_exact",
+            "pre_12_23_e_lambda_v_aux", "pre_12_23_e_lambda_exact",
             "paper_e_lambda_v_aux", "paper_e_lambda_exact",
             "paper_anchor_e_lambda_v_aux", "paper_anchor_e_lambda_exact",
             "e_lambda_rot_gated", "bsmc_v_aux", "live_td_lambda", "tdrc_lambda", "tdc_lambda",
@@ -1834,13 +1850,15 @@ def _generate_per_lambda_head_to_head_suite(
     plt.close()
 
     # 2. Per-env AUC vs lambda curves (Baseline + E(lambda) + Rot-Gated + BSMC + TDC/TDRC, plus λ=0 when 1-step variants are present)
-    has_zero_pt = any(k in method_keys for k in ("td_0", "e_0_v_aux", "paper_e_0_v_aux", "paper_anchor_e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0"))
+    has_zero_pt = any(k in method_keys for k in ("td_0", "e_0_v_aux", "pre_12_23_e_0_v_aux", "paper_e_0_v_aux", "paper_anchor_e_0_v_aux", "e_0_rot_gated", "tdc_0", "tdrc_0"))
     curve_lambdas = ([0.0] + lambdas) if has_zero_pt else lambdas
     zero_map = {
         "td_lambda": "td_0",
         "live_td_lambda": "td_0",
         "e_lambda_v_aux": "e_0_v_aux",
         "e_lambda_exact": "e_0_v_aux",
+        "pre_12_23_e_lambda_v_aux": "pre_12_23_e_0_v_aux",
+        "pre_12_23_e_lambda_exact": "pre_12_23_e_0_v_aux",
         "paper_e_lambda_v_aux": "paper_e_0_v_aux",
         "paper_e_lambda_exact": "paper_e_0_v_aux",
         "paper_anchor_e_lambda_v_aux": "paper_anchor_e_0_v_aux",

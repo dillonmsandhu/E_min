@@ -10,12 +10,15 @@ from `brax_rl.core.brax_critics`, while extending:
     Brax parity) and configurable advantage normalization (`'mean_std'` or `'rms'`).
 """
 
+from __future__ import annotations
+
 import jax
 import jax.numpy as jnp
 
 from brax_rl.core.brax_critics import (
     CRITIC_LOSS_FNS,
     SPLIT_CRITIC_LOSS_FNS,
+    _compute_episodic_start_trace,
     bsmc_critic_loss_fn,
     calculate_gae,
     calculate_targets,
@@ -118,7 +121,12 @@ def prepare_critic_transitions(
     rng: jax.Array,
 ):
     key = critic_type.lower()
-    if key in ["e_lambda", "elambda", "e_geometric"]:
+    if key in [
+        "e_lambda", "e_lambda_v_aux", "elambda", "e_geometric",
+        "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
+        "paper_e_lambda", "paper_e_lambda_v_aux",
+        "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
+    ]:
         obs_jump, targets_jump, valid_jump, is_absorbing = prepare_geometric_jump_transitions(
             traj_batch=traj_batch,
             targets=targets,
@@ -127,12 +135,17 @@ def prepare_critic_transitions(
             rng=rng,
             last_val=last_val,
         )
+        gl = gamma * e_lambda
+        tilde_gamma = (gamma * (1.0 - e_lambda)) / jnp.maximum(1.0 - gl, 1e-8)
+        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
+        start_weight = 0.25 * tilde_gamma * start_trace
         new_info = {
             **traj_batch.info,
             "obs_jump": obs_jump,
             "targets_jump": targets_jump,
             "valid_jump": valid_jump,
             "is_absorbing": is_absorbing,
+            "start_weight": start_weight,
         }
         return traj_batch._replace(info=new_info)
     return traj_batch
