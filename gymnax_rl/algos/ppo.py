@@ -127,8 +127,8 @@ def make_train(base_config):
         reset_rng = jax.random.split(_rng, config["NUM_ENVS"])
         obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(reset_rng, env_params)
         start_obs = obsv
-        last_done = jnp.ones(config["NUM_ENVS"], dtype=bool)
-        steps_since_start = jnp.zeros((config["NUM_ENVS"],), dtype=jnp.int32)
+        last_done = jnp.zeros(config["NUM_ENVS"], dtype=bool)
+        steps_since_start = jnp.full((config["NUM_ENVS"],), 10_000, dtype=jnp.int32)
         rot_alpha_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
         rot_beta_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
         rot_omega_init = jnp.asarray(0.0 if rot_gate_enabled else 1.0, dtype=jnp.float32)
