@@ -66,7 +66,7 @@ class PQNTransition(NamedTuple):
     obs: jnp.ndarray
     next_obs: jnp.ndarray
     info: Any
-    is_start: jnp.ndarray
+    last_done: jnp.ndarray
     is_timeout: jnp.ndarray
     next_probs: Optional[jnp.ndarray] = None
     next_action: Optional[jnp.ndarray] = None
@@ -249,7 +249,7 @@ def make_train(base_config: dict):
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
                 true_terminal = done & ~is_timeout
-                is_start = last_true_terminal
+                last_done = last_true_terminal
 
                 transition = PQNTransition(
                     done=done,
@@ -262,7 +262,7 @@ def make_train(base_config: dict):
                     obs=last_obs,
                     next_obs=next_obs,
                     info=info,
-                    is_start=is_start,
+                    last_done=last_done,
                     is_timeout=is_timeout,
                 )
                 return (env_state, obsv, true_terminal, rng), transition

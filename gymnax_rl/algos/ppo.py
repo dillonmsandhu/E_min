@@ -169,7 +169,6 @@ def make_train(base_config):
 
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
-                is_start = last_done
 
                 transition = Transition(
                     done=done,
@@ -180,7 +179,7 @@ def make_train(base_config):
                     obs=last_obs,
                     next_obs=next_obs,
                     info=info,
-                    is_start=is_start,
+                    last_done=last_done,
                     is_timeout=is_timeout,
                     v_aux=v_aux,
                 )

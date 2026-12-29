@@ -20,7 +20,7 @@ class Transition(NamedTuple):
     obs: jnp.ndarray
     next_obs: jnp.ndarray
     info: Any
-    is_start: jnp.ndarray
+    last_done: jnp.ndarray
     is_timeout: jnp.ndarray
     v_aux: Optional[jnp.ndarray] = None
     next_value: Optional[jnp.ndarray] = None
@@ -38,7 +38,7 @@ class Double_Sample_Transition(NamedTuple):
     obs: jnp.ndarray
     next_obs: jnp.ndarray
     info: Any
-    is_start: jnp.ndarray
+    last_done: jnp.ndarray
     is_timeout: jnp.ndarray
     probe_action: jnp.ndarray
     probe_reward: jnp.ndarray

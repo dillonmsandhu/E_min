@@ -51,7 +51,7 @@ class BraxQTransition(NamedTuple):
     obs: jnp.ndarray
     next_obs: jnp.ndarray
     info: Any
-    is_start: jnp.ndarray
+    last_done: jnp.ndarray
     is_timeout: jnp.ndarray
     actions_k: jnp.ndarray
     q_all_k: jnp.ndarray
@@ -243,7 +243,7 @@ def make_train(config):
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
                 true_terminal = (done > 0.5) & ~(is_timeout > 0.5)
-                is_start = last_true_terminal
+                last_done = last_true_terminal
 
                 transition = BraxQTransition(
                     done=done,
@@ -255,7 +255,7 @@ def make_train(config):
                     obs=last_obs,
                     next_obs=next_obs,
                     info=info,
-                    is_start=is_start,
+                    last_done=last_done,
                     is_timeout=is_timeout,
                     actions_k=actions_k,
                     q_all_k=q_all_k,

@@ -132,7 +132,7 @@ def compute_runtime_metrics(
             "truncation",
             "next_targets",
             "aux_targets",
-            "is_start",
+            "last_done",
             "returned_episode",
             "returned_episode_returns",
             "returned_discounted_episode_returns",

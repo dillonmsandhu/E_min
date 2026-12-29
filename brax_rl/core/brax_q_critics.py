@@ -135,7 +135,7 @@ def ddpg_e_0_basic_critic_loss_fn(critic_params, actor_params, network, traj_bat
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     diff_sq = jnp.where(true_terminal | is_timeout, e_i ** 2, inner_diff_sq)
     laplacian_loss = weight_dir * jnp.mean(diff_sq)
-    start_anchor_loss = start_weight * jnp.mean(jnp.where(traj_batch.is_start, e_i ** 2, 0.0))
+    start_anchor_loss = start_weight * jnp.mean(jnp.where(traj_batch.last_done, e_i ** 2, 0.0))
 
     value_loss = magnitude_loss + laplacian_loss + start_anchor_loss
     scaled_loss = config["VF_COEF"] * value_loss
@@ -172,7 +172,7 @@ def ddpg_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, ta
     aux_targets = traj_batch.aux_targets
     is_timeout = traj_batch.is_timeout > 0.5
     true_terminal = (traj_batch.done > 0.5) & ~is_timeout
-    is_start = traj_batch.is_start
+    last_done = traj_batch.last_done
 
     gamma = config["GAMMA"]
     aux_coef = config["AUX_VF_COEF"]
@@ -203,7 +203,7 @@ def ddpg_e_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, ta
         branch_q_i + branch_v_j,
     )
     laplacian_loss = weight_dir * jnp.mean(diff_sq)
-    start_anchor_loss = start_weight * jnp.mean(jnp.where(is_start, e_i ** 2, 0.0))
+    start_anchor_loss = start_weight * jnp.mean(jnp.where(last_done, e_i ** 2, 0.0))
 
     value_loss = magnitude_loss + laplacian_loss + start_anchor_loss + aux_mc_loss
     scaled_loss = config["VF_COEF"] * value_loss
@@ -515,7 +515,7 @@ def _brax_q_ppo_dirichlet_v_aux_loss_fn(
     aux_mc_loss = compute_aux_head_loss(v_aux_i, aux_targets, aux_coef=aux_coef)
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     dirichlet_loss = weight_dir * jnp.mean(diff_sq)
-    start_anchor_loss = start_weight * jnp.mean(jnp.where(traj_batch.is_start, e_i ** 2, 0.0))
+    start_anchor_loss = start_weight * jnp.mean(jnp.where(traj_batch.last_done, e_i ** 2, 0.0))
 
     value_loss = magnitude_loss + dirichlet_loss + start_anchor_loss + aux_mc_loss
     scaled_loss = config["VF_COEF"] * value_loss

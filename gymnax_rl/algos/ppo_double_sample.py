@@ -121,7 +121,7 @@ def make_train(base_config):
                 next_obs_1 = info_1["real_next_obs"]
                 is_timeout_1 = info_1["is_timeout"]
                 true_terminal_1 = done_1 & ~is_timeout_1
-                is_start = last_true_terminal
+                last_done = last_true_terminal
 
                 # STEP ENV - Branch 2 (Auxiliary probe from exact same env_state)
                 rng_step2 = jax.random.split(rng_s2, config["NUM_ENVS"])
@@ -141,7 +141,7 @@ def make_train(base_config):
                     obs=last_obs,
                     next_obs=next_obs_1,
                     info=info_1,
-                    is_start=is_start,
+                    last_done=last_done,
                     is_timeout=is_timeout_1,
                     probe_action=action_2,
                     probe_reward=reward_2,

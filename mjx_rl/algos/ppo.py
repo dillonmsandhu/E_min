@@ -294,7 +294,6 @@ def make_train(config, dynamic_hparams: bool = False):
 
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
-                is_start = last_done
                 info_with_raw = {**info, "raw_action": raw_action}
 
                 transition = Transition(
@@ -306,7 +305,7 @@ def make_train(config, dynamic_hparams: bool = False):
                     obs=last_obs,
                     next_obs=next_obs,
                     info=info_with_raw,
-                    is_start=is_start,
+                    last_done=last_done,
                     is_timeout=is_timeout,
                     v_aux=v_aux,
                 )
