@@ -167,19 +167,48 @@ if [[ "$SUITE" == mjx* ]] && [ "$DRY_RUN" = "0" ]; then
 fi
 
 SELECT_DEP_ARGS=()
+AFTER_JOB_ID=${AFTER_JOB_ID:-""}
+MAX_CONCURRENT=${MAX_CONCURRENT:-0}
+
+# Helper: build --dependency arg combining an optional base dependency and a ring-buffer throttle slot.
+build_dep_arg() {
+    local base_dep="$1"
+    local slot_jid="$2"
+    local parts=()
+    [ -n "$base_dep" ] && parts+=("$base_dep")
+    [ -n "$slot_jid" ] && parts+=("afterany:${slot_jid}")
+    if [ "${#parts[@]}" -gt 0 ]; then
+        local joined
+        joined=$(IFS=,; echo "${parts[*]}")
+        echo "--dependency=${joined}"
+    fi
+}
 
 if [ "$STAGE2_ONLY" = "0" ]; then
     echo "=== Submitting Stage 1 Tuning for '$SUITE' ==="
     S1_JIDS=()
+    S1_BASE_DEP=""
+    [ -n "$AFTER_JOB_ID" ] && S1_BASE_DEP="afterany:${AFTER_JOB_ID}"
+    S1_SLOTS=()
+    S1_IDX=0
     for ENV_NAME in $TUNE_ENVS; do
         GRES=$(get_env_gres "$ENV_NAME")
         for ALGO in $STAGE1_ALGOS; do
+            SLOT_JID=""
+            if [ "$MAX_CONCURRENT" -gt 0 ]; then
+                SLOT=$((S1_IDX % MAX_CONCURRENT))
+                SLOT_JID="${S1_SLOTS[$SLOT]:-}"
+            fi
+            DEP_ARG=$(build_dep_arg "$S1_BASE_DEP" "$SLOT_JID")
+            DEP_FLAGS=()
+            [ -n "$DEP_ARG" ] && DEP_FLAGS=("$DEP_ARG")
             JID=$(run_sbatch \
                 --job-name="s1_${SUITE_SAFE}_${ENV_NAME}_${ALGO}" \
                 --time="$TIME_S1" \
                 --cpus-per-task="$CPUS_GPU" \
                 --mem="$MEM_GPU" \
                 --gres="$GRES" \
+                "${DEP_FLAGS[@]}" \
                 --chdir="$REPO_ROOT" \
                 --output="${LOG_DIR}/%j_s1_${ENV_NAME}_${ALGO}.out" \
                 --error="${LOG_DIR}/%j_s1_${ENV_NAME}_${ALGO}.err" \
@@ -187,6 +216,10 @@ if [ "$STAGE2_ONLY" = "0" ]; then
                 scripts/pipeline/run_stage1_worker.sh "$ENV_NAME" "$ALGO")
             echo "  [Stage 1] $ENV_NAME [$ALGO] ($GRES) -> Job $JID"
             S1_JIDS+=("$JID")
+            if [ "$MAX_CONCURRENT" -gt 0 ]; then
+                S1_SLOTS[$SLOT]="$JID"
+                S1_IDX=$((S1_IDX + 1))
+            fi
         done
     done
 
@@ -206,25 +239,37 @@ if [ "$STAGE2_ONLY" = "0" ]; then
         --error="${LOG_DIR}/%j_select_configs.err" \
         --wrap="JAX_PLATFORMS=cpu $PYTHON scripts/pipeline/select_configs.py --suite '$SUITE' --algos $SELECT_ALGOS --out_root '$OUT_ROOT' --configs_dir '$CONFIGS_DIR'")
     echo "  [Select] Job $SELECT_JID -> ${CONFIGS_DIR}/${SUITE}/"
-    SELECT_DEP_ARGS=(--dependency="afterok:${SELECT_JID}")
+    SELECT_BASE_DEP="afterok:${SELECT_JID}"
 else
     echo "=== Skipping Stage 1 (--stage2-only); using existing configs in ${CONFIGS_DIR}/${SUITE}/ ==="
+    SELECT_BASE_DEP=""
+    [ -n "$AFTER_JOB_ID" ] && SELECT_BASE_DEP="afterany:${AFTER_JOB_ID}"
 fi
 
 echo "=== Submitting Stage 2 Held-Out Evaluation for '$SUITE' ==="
 S2_JIDS=()
+S2_SLOTS=()
+S2_IDX=0
 SHARD_BY_ALGO=${SHARD_BY_ALGO:-0}
 for ENV_NAME in $EVAL_ENVS; do
     GRES=$(get_env_gres "$ENV_NAME")
     if [ "$SHARD_BY_ALGO" = "1" ]; then
         for ALGO in $STAGE2_ALGOS; do
+            SLOT_JID=""
+            if [ "$MAX_CONCURRENT" -gt 0 ]; then
+                SLOT=$((S2_IDX % MAX_CONCURRENT))
+                SLOT_JID="${S2_SLOTS[$SLOT]:-}"
+            fi
+            DEP_ARG=$(build_dep_arg "$SELECT_BASE_DEP" "$SLOT_JID")
+            DEP_FLAGS=()
+            [ -n "$DEP_ARG" ] && DEP_FLAGS=("$DEP_ARG")
             JID=$(run_sbatch \
                 --job-name="s2_${SUITE_SAFE}_${ENV_NAME}_${ALGO}" \
                 --time="$TIME_S2" \
                 --cpus-per-task="$CPUS_GPU" \
                 --mem="$MEM_GPU" \
                 --gres="$GRES" \
-                "${SELECT_DEP_ARGS[@]}" \
+                "${DEP_FLAGS[@]}" \
                 --chdir="$REPO_ROOT" \
                 --output="${LOG_DIR}/%j_s2_${ENV_NAME}_${ALGO}.out" \
                 --error="${LOG_DIR}/%j_s2_${ENV_NAME}_${ALGO}.err" \
@@ -232,15 +277,27 @@ for ENV_NAME in $EVAL_ENVS; do
                 scripts/pipeline/run_stage2_worker.sh "$ENV_NAME")
             echo "  [Stage 2] $ENV_NAME [$ALGO] ($GRES) -> Job $JID"
             S2_JIDS+=("$JID")
+            if [ "$MAX_CONCURRENT" -gt 0 ]; then
+                S2_SLOTS[$SLOT]="$JID"
+                S2_IDX=$((S2_IDX + 1))
+            fi
         done
     else
+        SLOT_JID=""
+        if [ "$MAX_CONCURRENT" -gt 0 ]; then
+            SLOT=$((S2_IDX % MAX_CONCURRENT))
+            SLOT_JID="${S2_SLOTS[$SLOT]:-}"
+        fi
+        DEP_ARG=$(build_dep_arg "$SELECT_BASE_DEP" "$SLOT_JID")
+        DEP_FLAGS=()
+        [ -n "$DEP_ARG" ] && DEP_FLAGS=("$DEP_ARG")
         JID=$(run_sbatch \
             --job-name="s2_${SUITE_SAFE}_${ENV_NAME}" \
             --time="$TIME_S2" \
             --cpus-per-task="$CPUS_GPU" \
             --mem="$MEM_GPU" \
             --gres="$GRES" \
-            "${SELECT_DEP_ARGS[@]}" \
+            "${DEP_FLAGS[@]}" \
             --chdir="$REPO_ROOT" \
             --output="${LOG_DIR}/%j_s2_${ENV_NAME}.out" \
             --error="${LOG_DIR}/%j_s2_${ENV_NAME}.err" \
@@ -248,6 +305,10 @@ for ENV_NAME in $EVAL_ENVS; do
             scripts/pipeline/run_stage2_worker.sh "$ENV_NAME")
         echo "  [Stage 2] $ENV_NAME ($GRES) -> Job $JID"
         S2_JIDS+=("$JID")
+        if [ "$MAX_CONCURRENT" -gt 0 ]; then
+            S2_SLOTS[$SLOT]="$JID"
+            S2_IDX=$((S2_IDX + 1))
+        fi
     fi
 done
 
