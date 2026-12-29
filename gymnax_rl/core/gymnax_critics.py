@@ -236,14 +236,13 @@ def prepare_e_lambda_jump_pairs(
     hit_horizon = (t_arr + m > T)
     critic_mask = jnp.ones((T, B), dtype=jnp.float32)
 
-    # 3. Track steps since start (clearing to 10,000 on timeout)
-    def scan_steps(k, step_flags):
-        term, timeout = step_flags
-        k_next = jnp.where(term, 0, jnp.where(timeout, 10_000, k + 1))
+    # 3. Track steps since start (every done — true terminal OR timeout — resets to s_0 ~ mu_0)
+    def scan_steps(k, done_flag):
+        k_next = jnp.where(done_flag, 0, k + 1)
         return k_next, k
 
-    init_k = jnp.full((B,), 10_000, dtype=jnp.int32) if steps_since_start is None else steps_since_start
-    final_steps_since_start, all_steps = jax.lax.scan(scan_steps, init_k, (true_terminals, is_timeout))
+    init_k = jnp.zeros((B,), dtype=jnp.int32) if steps_since_start is None else steps_since_start
+    final_steps_since_start, all_steps = jax.lax.scan(scan_steps, init_k, traj_batch.done)
 
     tilde_gamma = (gamma * (1.0 - lmbda)) / jnp.maximum(1.0 - gl, 1e-8)
     start_trace = jnp.where(
@@ -560,7 +559,8 @@ paper_anchor_e_lambda_geometric_critic_loss_fn = e_lambda_geometric_critic_loss_
 
 
 def _one_step_e_basic_critic_loss_fn(
-    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float
+    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float,
+    use_start_anchor: bool = True,
 ):
     """Shared 1-sample E(0) / BSMC critic loss without auxiliary critic v_aux."""
     full_params = {"params": {**actor_params, **critic_params}}
@@ -587,7 +587,7 @@ def _one_step_e_basic_critic_loss_fn(
     else:
         raise ValueError(f"Unrecognized E_VARIANT '{config['E_VARIANT']}'. Expected one of ('aux', 'e_aux', 'fwd', 'naive').")
 
-    start_weight = 0.25 * gamma if use_start_anchor else 0.0
+    start_weight = weight_dir if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     diff_sq = jnp.where(true_terminal | is_timeout, e_i ** 2, inner_diff_sq)
@@ -615,7 +615,8 @@ def _one_step_e_critic_loss_fn(
     variant = config["E_VARIANT"].lower()
     if variant in ("naive", "fwd"):
         return _one_step_e_basic_critic_loss_fn(
-            critic_params, actor_params, network, traj_batch, targets, config, weight_mc, weight_dir
+            critic_params, actor_params, network, traj_batch, targets, config, weight_mc, weight_dir,
+            use_start_anchor=use_start_anchor,
         )
     elif variant not in ("aux", "e_aux"):
         raise ValueError(f"Unrecognized E_VARIANT '{config['E_VARIANT']}'. Expected one of ('aux', 'e_aux', 'fwd', 'naive').")
@@ -650,7 +651,7 @@ def _one_step_e_critic_loss_fn(
         e_phi_j = jnp.where(true_terminal, 0.0, aux_head_j)
         backward_sq = e_aux_backward_surrogate(aux_head_i, e_phi_j, v_j)
 
-    start_weight = 0.25 * gamma if use_start_anchor else 0.0
+    start_weight = weight_dir if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
 
@@ -720,15 +721,15 @@ paper_anchor_e_0_critic_loss_fn = e_0_critic_loss_fn
 
 
 def bsmc_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """1-step Bellman-Smoothed Monte Carlo (BSMC) critic loss with surgical v_aux."""
+    """1-step Bellman-Smoothed Monte Carlo (BSMC) critic loss with surgical v_aux (exact 0.25*c_lambda Dirichlet + start anchor)."""
     gamma = config["GAMMA"]
     bsmc_lambda = config["BSMC_LAMBDA"]
     denom = jnp.maximum(1.0 - gamma * bsmc_lambda, 1e-8)
     weight_mc = 0.5 * (1.0 - gamma) / denom
-    weight_dir = 0.5 * (gamma * (1.0 - bsmc_lambda)) / denom
+    weight_dir = 0.25 * (gamma * (1.0 - bsmc_lambda)) / denom
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
-        weight_mc=weight_mc, weight_dir=weight_dir,
+        weight_mc=weight_mc, weight_dir=weight_dir, use_start_anchor=True,
     )
 
 

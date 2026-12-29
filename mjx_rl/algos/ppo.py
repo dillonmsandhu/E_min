@@ -185,10 +185,15 @@ def make_train(config, dynamic_hparams: bool = False):
             "E_LAMBDA": hparams["e_lambda"],
             "AUX_LAMBDA": hparams["aux_lambda"],
         }
-        uses_aux = (
+        is_tdrc = c_type in ("tdrc_0", "tdc_0", "tdrc_lambda", "tdc_lambda")
+        uses_aux = is_tdrc or (
             c_type in [
-                "e_0", "e0", "e", "sampled_e", "surgical_v_aux", "surgical",
-                "e_lambda", "elambda", "e_geometric",
+                "e_0", "e_0_v_aux", "pre_12_23_e_0", "pre_12_23_e_0_v_aux",
+                "paper_e_0", "paper_e_0_v_aux", "paper_anchor_e_0", "paper_anchor_e_0_v_aux",
+                "e0", "e", "sampled_e", "surgical_v_aux", "surgical",
+                "e_lambda", "e_lambda_v_aux", "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
+                "paper_e_lambda", "paper_e_lambda_v_aux", "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux",
+                "elambda", "e_geometric",
                 "bsmc", "bsmc_v_aux",
             ]
             and e_variant in ["aux", "e_aux"]
@@ -244,26 +249,29 @@ def make_train(config, dynamic_hparams: bool = False):
         rng, _rng = jax.random.split(rng)
         reset_rng = jax.random.split(_rng, config["NUM_ENVS"])
         obsv, env_state = env.reset(reset_rng, env_params)
-        last_true_terminal = jnp.zeros(config["NUM_ENVS"], dtype=bool)
+        last_done = jnp.ones(config["NUM_ENVS"], dtype=bool)
+        steps_since_start = jnp.zeros(config["NUM_ENVS"], dtype=jnp.int32)
         log_contraction_diag = bool(config["LOG_CONTRACTION_DIAGNOSTICS"])
         diag_probe_envs = int(config["DIAG_PROBE_ENVS"])
         diag_ema = float(config["DIAG_EMA"])
         diag_alpha_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
         diag_beta2_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
 
-        if c_type in ("td_0", "e_0", "e_0_basic", "e_0_v_aux", "msbe"):
+        if c_type in ("td_0", "tdrc_0", "tdc_0", "e_0", "e_0_basic", "e_0_v_aux", "pre_12_23_e_0", "pre_12_23_e_0_v_aux", "paper_e_0", "paper_e_0_v_aux", "paper_anchor_e_0", "paper_anchor_e_0_v_aux", "msbe"):
             diag_lambda = jnp.asarray(0.0, dtype=jnp.float32)
-        elif c_type in ("e_lambda", "e_lambda_v_aux"):
+        elif c_type in ("e_lambda", "e_lambda_v_aux", "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux", "paper_e_lambda", "paper_e_lambda_v_aux", "paper_anchor_e_lambda", "paper_anchor_e_lambda_v_aux"):
             diag_lambda = hparams["e_lambda"]
+        elif c_type in ("bsmc", "bsmc_v_aux"):
+            diag_lambda = jnp.asarray(float(config["BSMC_LAMBDA"]), dtype=jnp.float32)
         else:
             diag_lambda = hparams["target_lambda"]
 
         def _update_step(runner_state, unused):
-            train_state, env_state, last_obs, last_true_terminal, rng, idx, diag_alpha_ema, diag_beta2_ema = runner_state
+            train_state, env_state, last_obs, last_done, steps_since_start, rng, idx, diag_alpha_ema, diag_beta2_ema = runner_state
 
             # 1. COLLECT TRAJECTORIES
             def _env_step(env_scan_state, unused):
-                train_state, env_state, last_obs, last_true_terminal, rng = env_scan_state
+                train_state, env_state, last_obs, last_done, rng = env_scan_state
 
                 rng, _rng = jax.random.split(rng)
                 if uses_aux:
@@ -286,8 +294,7 @@ def make_train(config, dynamic_hparams: bool = False):
 
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
-                true_terminal = done & ~is_timeout
-                is_start = last_true_terminal
+                is_start = last_done
                 info_with_raw = {**info, "raw_action": raw_action}
 
                 transition = Transition(
@@ -303,10 +310,10 @@ def make_train(config, dynamic_hparams: bool = False):
                     is_timeout=is_timeout,
                     v_aux=v_aux,
                 )
-                return (train_state, env_state, obsv, true_terminal, rng), transition
+                return (train_state, env_state, obsv, done, rng), transition
 
-            env_step_state = (train_state, env_state, last_obs, last_true_terminal, rng)
-            (_, env_state, last_obs, last_true_terminal, rng), traj_batch = jax.lax.scan(
+            env_step_state = (train_state, env_state, last_obs, last_done, rng)
+            (_, env_state, last_obs, last_done, rng), traj_batch = jax.lax.scan(
                 _env_step, env_step_state, None, config["NUM_STEPS"]
             )
 
@@ -379,7 +386,7 @@ def make_train(config, dynamic_hparams: bool = False):
 
             # 3. PREPARE CRITIC TRANSITIONS
             rng, _rng = jax.random.split(rng)
-            traj_batch = prepare_critic_transitions(
+            traj_batch, steps_since_start = prepare_critic_transitions(
                 critic_type=c_type,
                 traj_batch=traj_batch,
                 targets=targets,
@@ -387,6 +394,7 @@ def make_train(config, dynamic_hparams: bool = False):
                 gamma=config["GAMMA"],
                 e_lambda=hparams["e_lambda"],
                 rng=_rng,
+                steps_since_start=steps_since_start,
             )
 
             # 3b. ONLINE CONTRACTION & VARIANCE DIAGNOSTICS
@@ -538,6 +546,8 @@ def make_train(config, dynamic_hparams: bool = False):
                         "valid_jump",
                         "is_absorbing",
                         "raw_action",
+                        "start_weight",
+                        "steps_since_start",
                     ]
                     and hasattr(v, "mean")
                     and v.ndim <= 2
@@ -560,7 +570,8 @@ def make_train(config, dynamic_hparams: bool = False):
                 train_state,
                 env_state,
                 last_obs,
-                last_true_terminal,
+                last_done,
+                steps_since_start,
                 rng,
                 idx + 1,
                 diag_alpha_ema,
@@ -573,7 +584,8 @@ def make_train(config, dynamic_hparams: bool = False):
             train_state,
             env_state,
             obsv,
-            last_true_terminal,
+            last_done,
+            steps_since_start,
             _rng,
             1,
             diag_alpha_ema_init,

@@ -138,7 +138,7 @@ We propose a way to estimate the gradient of the stable, contractive term, allow
 
 We find that this error smoothing is helpful for policy optimization. Specifically, we replace the critic learning subroutine in PPO \cite{schulman2017proximal}, TD($\lambda$), with Bellman-Smoothed Regression, and test on 39 diverse environments from Brax, MuJoCo Playground, MinAtar, and Gymnax. Across the 27 core deep RL benchmarks (Brax, MuJoCo Playground, and MinAtar), our geometric-sampling estimator $E(\lambda)$ improves interquartile mean (IQM) normalized return by $+2.8\%$ over tuned TD($\lambda$) (winning on 16 of 27 environments), while outperforming Monte Carlo ($\lambda=1$) by $3.7\%$ IQM and TD($0$) by $10.4\%$ IQM. These gains are most pronounced when bootstrapping is essential: on MuJoCo Playground locomotion tasks where $\lambda=0.6$ is the best setting for TD, $E(0.6)$ improves over Monte Carlo by $11\%$. We also compare to a strong gradient TD baseline due to \citet{Elelimy2025Deep}, and find that $E$ matches or exceeds its performance at every $\lambda$ (and both outperform standard TD($\lambda$)).
 
-We find that $E(\lambda)$ it is much less sensitive to the $\lambda$ hyperparamter. At every tested value of $\lambda \in \{0, 0.4, 0.8, 0.95\}$, $E(\lambda)$ outperforms both TD methods in terms of win rate and IQM performance, with gains increasing with $\lambda$ from $19.2\%$ at $\lambda = 0.4$ to $3.3\%$ at $\lambda = 0.95$. Our algorithm also outperforms Monte Carlo ($\lambda=1$).
+We find that $E(\lambda)$ is much less sensitive to the $\lambda$ hyperparameter. At every tested value of $\lambda \in \{0, 0.4, 0.8, 0.95\}$, $E(\lambda)$ outperforms both TD methods in terms of win rate and IQM performance, with gains decreasing smoothly with $\lambda$ from $19.2\%$ at $\lambda = 0.4$ to $3.3\%$ at $\lambda = 0.95$. Our algorithm also outperforms Monte Carlo ($\lambda=1$).
 
 We interpret our findings as follows: bootstrapping benefits policy optimization by promoting local value consistency and lowering target variance. However, bootstrapping with TD can slow learning in large problems due to a non-contractive, rotational force caused by gradient aliasing of consecutive states. Bellman-Smoothed Regression follows the gradient of the contractive term only. Like Monte Carlo, our method optimizes a well-defined objective that reaches zero if and only if the value estimate is exact. Like TD learning, it lowers variance and enforces local Bellman consistency of the value function. Our results demonstrate that $E(\lambda)$ is a practical drop-in critic algorithm for online policy optimization methods like PPO, and it is especially helpful on problems with smooth state representations, like robotic control, due to higher risk of gradient aliasing on such representations.
 
@@ -232,7 +232,7 @@ and gradient descent updates $\theta \gets \theta + \alpha J^\intercal S \bm{e}_
 
 % Thus, $E$ is non-negative, only reaching $E=0$ when $\bm{v}_\theta = \bm{V}$.
 
-We explain how to optimize Equation \eqref{eq:E_dirichlet} from samples in Section \ref{sec:double_sampling_comparison}. Before that, we provide our first contribution: characterizing on-policy TD learning.
+We explain how to optimize Equation \eqref{eq:E_dirichlet} from samples in Section \ref{sec:double_sample}. Before that, we provide our first contribution: characterizing on-policy TD learning.
 
 % Like modern gradient TD methods, we will use an auxiliary network to remove the double sampling bias at the cost incurring additional function approximation bias.
 
@@ -351,7 +351,7 @@ We demonstrate the implications of this theorem with a small example: a determin
 
 To see how the network architecture can influence successor state aliasing, we measure aliasing with the average cosine similarity of the gradient at respective states: $\rho = \mathbb{E}(\langle \nabla v_\theta (s), \nabla v_\theta (s') \rangle / (\| \nabla v_\theta (s) \|_2 \| \nabla v_\theta (s') \|_2))$. When this is closer to one, TD is more likley to fail. To isolate the effect of reversibility, Appendix~\ref{app:chain} (Figure~\ref{fig:chain_all_pfwd}) varies $p_{\mathrm{fwd}} \in \{1.00, 0.75, 0.50\}$, and confirms that in the nearly-reversible case where $p_{\mathrm{fwd}} = 0.5$, TD and $E$-minimization behave nearly identically.
 
-Despite the simplicity of the experiments, the results imply some important points. First, even in a finite DAG, where tabular intuition might suggest that TD learning will ``propagate'' terminal reward information back, correlated gradients can cause temporary or permanent failure of TD. Second, compared to TD, supervised learning is significantly more robust to changes in architecture and representation. Simple deep learning design choices that can be changed without harming supervised learning can dramatically affect the learning dynamics of $TD$ - even for a fixed policy with no sampling. Finally, the observed misbehavior of non-linaer TD isn't \emph{divergence} per-say. Focusing purely on divergence as a theoretical issue misses the practical risk of slow or temporarily non-contractive value learning.
+Despite the simplicity of the experiments, the results imply some important points. First, even in a finite DAG, where tabular intuition might suggest that TD learning will ``propagate'' terminal reward information back, correlated gradients can cause temporary or permanent failure of TD. Second, compared to TD, supervised learning is significantly more robust to changes in architecture and representation. Simple deep learning design choices that can be changed without harming supervised learning can dramatically affect the learning dynamics of $TD$ - even for a fixed policy with no sampling. Finally, the observed misbehavior of non-linear TD isn't \emph{divergence} per se. Focusing purely on divergence as a theoretical issue misses the practical risk of slow or temporarily non-contractive value learning.
 
 \section{Method}\label{sec:method}
 In order to make $E$ minimization a practical algorithm, we must be able to estimate its gradient from samples. However, naive estimation of the gradient of $E$ is biased due to \citet{baird}'s double sampling problem. In this section, we give our solution to the double sampling problem, and provide a low variance on-policy estimator of $\nabla E$.
@@ -433,23 +433,23 @@ Our previous results naturally extend to TD($\lambda$) and $E(\lambda)$. This is
 \begin{corollary} \label{thm:td_lambda_E_lambda}
   In expectation, when sampling states from $\mu$, the TD($\lambda$) update is:
   \begin{equation}
-    \bm{\theta} \leftarrow \bm{\theta} - \frac{1}{2}\alpha\big[  \nabla_\theta E(\lambda) - J_{\theta}^\intercal K_\lambda e \big] \label{eq:td_lambda_update_expected}
+    \bm{\theta} \leftarrow \bm{\theta} - \alpha\big[ \nabla_\theta E(\lambda) - J_{\theta}^\intercal K_\lambda \bm{e}_\theta \big], \label{eq:td_lambda_update_expected}
   \end{equation}
-  Where $K_\lambda$ is the skew-symmetric component of $A_\lambda$.
+  where $K_\lambda$ is the skew-symmetric component of $A_\lambda$.
 \end{corollary}
 \begin{corollary} \label{thm:sampling_form_E_lambda} With the assumptions from Proposition \ref{prop:E_dirichlet}, $E(\lambda)$ can be written as:
   \begin{align}
-    E(\lambda) &= (1 - c_\lambda) \Vert{}\bm{e}\Vert{}_D^2 + \frac{c_\lambda}{2} \sum_{i,j} \mu_i [P_\lambda]_{ij} (e_i - e_j)^2
+    E(\lambda) &= \frac{1 - c_\lambda}{2} \Vert{}\bm{e}\Vert{}_D^2 + \frac{c_\lambda}{4} \sum_{i,j} \mu_i [P_\lambda]_{ij} (e_i - e_j)^2.
   \end{align}
 \end{corollary}
 Taken together, Corollaries \ref{thm:td_lambda_E_lambda} and \ref{thm:sampling_form_E_lambda} emphasize that increasing $\lambda$ has two effects:
 \begin{enumerate}
-  \item \textbf{Anchor weighting:} Increases the weight on the MSE term $(1-c_\lambda)\|\bm{e}\|_D^2$.
+  \item \textbf{Anchor weighting:} Increases the weight on the MSE term $\frac{1-c_\lambda}{2}\|\bm{e}\|_D^2$.
   \item \textbf{Smoothing reach:} Increases how far along a trajectory the energy term considers.
 \end{enumerate}
 
 \subsection{Sampling $E(\lambda)$}
-We sample $E(\lambda)$ using an auxiliary value network exactly as before. We provide two methods for sampling $E(\lambda)$. The first samples a time-step from a geometric distribution. It is compatible with transition level minibatching (e.g. standard PPO), but it adds variance in the estimator. The second performs an exact scan to
+We sample $E(\lambda)$ using an auxiliary value network exactly as before. We provide two methods for sampling $E(\lambda)$. The first samples a jump length from a geometric distribution; it is compatible with transition-level minibatching (e.g., standard PPO), at the cost of extra sampling variance. The second performs an exact $O(T)$ scan over trajectory minibatches, eliminating jump-length variance entirely.
 \paragraph{Geometric Sampled Jump Length $E(\lambda)$.}
 To sample from $P_\lambda$, we use the fact that $P_\lambda$ is a geometric mixture of powers of $P$:
 \[
@@ -482,7 +482,7 @@ where the two scalar running totals $b_u \doteq \sum_{t=0}^{u-1}(\gamma\lambda)^
 \begin{equation*}
   b_u = e_{\aux, u-1} + \gamma\lambda b_{u-1}, \qquad w_u = 1 + \gamma\lambda w_{u-1}.
 \end{equation*}
-Thus, the full trajectory gradient requires one reverse scan ($\delta_t^\lambda$) and one forward scalar scan ($b_u, w_u$). In our Brax implementation, weighting the Dirichlet smoothness term by $2\times$ relative to the MC anchor (minimizing $\frac{1-c_\lambda}{2}\|\bm{e}\|_D^2 + c_\lambda\|\bm{e}\|_{\mathrm{Dir}, P_\lambda}^2$) absorbs the MC anchor completely into the purely TD-driven forward branch $-J^\intercal D L \bm{\delta}$ alongside $+c_\lambda \mathbb{E}_{P_\lambda}[(e_s - e_{s'})\nabla v_{s'}]$, enabling a direct, matched $O(T)$ comparison against $\mathrm{TDRC}(\lambda)$ without Monte Carlo returns in the critic update.
+Thus, the full trajectory gradient requires one reverse scan ($\delta_t^\lambda$) and one forward scalar scan ($b_u, w_u$), matching the exact expectation of the geometric-jump estimator in $O(T)$ time alongside $\mathrm{TDRC}(\lambda)$. (In Appendix~\ref{app:episodic}, we include the matching episodic start-anchor term $\frac{c_\lambda}{4}(\gamma\lambda)^k e_t^2$ for finite-horizon resets.)
 
 \section{Related Work}
 
@@ -516,7 +516,7 @@ bias inherent in estimating the gradient of the GTD objective from single sample
 \appendix
 \onecolumn
 
-\section{Deferred Proofs} \label{app:proofs}
+\section{Proofs} \label{app:proofs}
 
 \subsection{Proof of Proposition~\ref{prop:E_dirichlet} (Dirichlet Decomposition of $E$)}
 
@@ -534,7 +534,7 @@ bias inherent in estimating the gradient of the GTD objective from single sample
     &= \frac{1}{2}\mathbb{E}_{s,s'}\big( e_s^2- 2e_s e_{s'}  + {\color{red!70!black} e_{s'}^2} \big) \quad \text{(stationarity)} \\
     &= \frac{1}{2}\mathbb{E}_{s,s'} (e_s - e_{s'})^2 = \|\bm{e}_\theta \|_{\mathrm{Dir}}^2.
   \end{align*}
-  The step due to stationarity substitutes $\mathbb{E}_{s,s'}[e_{s'}^2] = \sum_{s,s'}\mu(s)P(s' \mid s) e(s')^2 = \sum_{s'}\mu(s')e(s')^2$.
+  The step due to stationarity substitutes $\mathbb{E}_{s,s'}[e_{s'}^2] = \sum_{s,s'}\mu(s)P(s' \mid s) e(s')^2 = \sum_{s'}\mu(s')e(s')^2$. Note that this decomposition also yields positive definiteness of $A$ when $\bm{\mu} > 0$: for any nonzero $\bm{x} \in \mathbb{R}^N$, $\bm{x}^\intercal A \bm{x} = (1-\gamma)\|\bm{x}\|_D^2 + \gamma \|\bm{x}\|_{\mathrm{Dir}}^2 \ge (1-\gamma)\|\bm{x}\|_D^2 > 0$ (equivalently, $\|P \bm{x}\|_D \le \|\bm{x}\|_D$ by Jensen's inequality and stationarity, so $\bm{x}^\intercal D(I - \gamma P)\bm{x} \ge (1-\gamma)\|\bm{x}\|_D^2 > 0$).
 \end{proof}
 
 \subsection{Proof of Equations~\eqref{eq:J_S_e} and \eqref{eq:J_K_e} in Theorem~\ref{thm:td_contraction}}
@@ -578,6 +578,28 @@ bias inherent in estimating the gradient of the GTD objective from single sample
     &= \frac{\gamma}{2}\mathbb{E}_{s, s'}\Big[\big(\nabla v(s) + \nabla v(s')\big)\big(e(s) - e(s')\big)\Big].
   \end{align*}
 \end{proof}
+
+\section{Episodic Dirichlet Formulation} \label{app:episodic}
+The Dirichlet decomposition of $E$ in Equation \eqref{eq:E_dirichlet} holds when $\mu$ is the stationary distribution. However, in finite-horizon (episodic) tasks, the sampling distribution $d(s)$ does not satisfy $d^\intercal P = d^\intercal$, because the simulator resets to an initial state $s_0 \sim d_0$ after reaching a terminal state. Extending Equation \eqref{eq:E_dirichlet} to the episodic setting simply adds a Monte Carlo anchor term active at episode starts. Intuitively, every non-start state has incoming transition weight $\sum_s d(s) P(s' \mid s) = d(s')$ matching its outgoing weight $d(s')$, whereas start states have incoming weight reduced by the reset probability $p_{\mathrm{reset}} = \mathbb{P}(\text{is\_start})$.
+
+We first extend Proposition \ref{prop:E_dirichlet} to an arbitrary sampling distribution $d(s)$, defining $\|\bm{e}\|^2_{\mathrm{Dir}} \doteq \frac{1}{2} \sum_{s,s'} d(s) P(s' \mid s) (e(s) - e(s'))^2$ (with $e(s_{\mathrm{abs}}) = 0$ at absorbing terminal states). Using the algebraic identity $e(s)e(s') = \frac{1}{2}\big[e(s)^2 + e(s')^2 - (e(s) - e(s'))^2\big]$, we obtain:
+\begin{align*}
+  {\color{blue!70!black}\mathbb{E}_{s}[e(s)^2] - \mathbb{E}_{s,s'}[e(s) e(s')]}
+  &= \mathbb{E}_{s}[e(s)^2] - \frac{1}{2}\mathbb{E}_{s,s'}\big[e(s)^2 + e(s')^2 - (e(s) - e(s'))^2\big] \\
+  &= \frac{1}{2}\mathbb{E}_{s,s'}\big[e(s)^2 - e(s')^2 + (e(s) - e(s'))^2\big] \\
+  &= \frac{1}{2}\sum_{s,s'} d(s) P(s' \mid s)\big[e(s)^2 - e(s')^2\big] + \|\bm{e}\|^2_{\mathrm{Dir}}.
+\end{align*}
+In general when $d \neq \mu$, the first sum is over differences of squares rather than squared differences. In the stationary case ($d^\intercal P = d^\intercal$), it vanishes identically. In the episodic setting, let $P_c$ denote the continuing reset chain where terminal transitions return to $d_0$ (with reset probability $p_{\mathrm{reset}} = \sum_s d(s) P(s_{\mathrm{abs}} \mid s) = \frac{1}{\mathbb{E}[L_{\mathrm{ep}}]}$), so $d^\intercal P_c = d^\intercal$ and $d^\intercal(I - P) = p_{\mathrm{reset}} d_0^\intercal$. Substituting $\sum_s d(s) P(s' \mid s) = d(s') - p_{\mathrm{reset}} d_0(s')$ (and $e(s_{\mathrm{abs}}) = 0$) cancels every interior state and leaves only the start-state anchor:
+\begin{align*}
+  \frac{1}{2}\sum_{s,s'} d(s) P(s' \mid s)\big[e(s)^2 - e(s')^2\big]
+  &= \frac{1}{2} p_{\mathrm{reset}} \sum_{s} d_0(s) e(s)^2
+  = \frac{1}{2}\,\mathbb{E}_{s \sim d}\!\big[\mathbf{1}_{\mathrm{is\_start}}(s)\,e(s)^2\big].
+\end{align*}
+Multiplying by $\frac{\gamma}{2}$ inside $E = \frac{1-\gamma}{2}\|\bm{e}\|_D^2 + \frac{\gamma}{2}\bm{e}^\intercal D(I - P)\bm{e}$ yields the exact episodic identity:
+\begin{equation*}
+  E = \frac{1-\gamma}{2}\,\mathbb{E}_s[e(s)^2] + \frac{\gamma}{4}\,\mathbb{E}_{s,s'}\!\big[(e(s) - e(s'))^2\big] + \frac{\gamma}{4}\,\mathbb{E}_s\!\big[\mathbf{1}_{\mathrm{is\_start}}(s)\,e(s)^2\big].
+\end{equation*}
+For $E(\lambda)$, since $d^\intercal(I - P_\lambda) = d^\intercal(I - P)(I - \gamma\lambda P)^{-1} = p_{\mathrm{reset}}\,d_0^\intercal \sum_{k=0}^\infty (\gamma\lambda)^k P^k$, the exact episodic start-anchor term generalizes to $\frac{c_\lambda}{4}\,\mathbb{E}\big[(\gamma\lambda)^k e(s_k)^2\big]$, where $k \ge 0$ is the step index since episode start.
 
 \section{Additional 1D Chain MRP Results} \label{app:chain}
 

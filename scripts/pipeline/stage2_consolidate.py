@@ -514,7 +514,9 @@ def main() -> None:
     global_pkls = _discover_stage2_pickles(stage2_root, "global")
     global_runs: dict[str, Any] = {}
     if global_pkls:
-        global_methods = list(args.algos) if args.algos else _discover_methods_from_pickles(global_pkls, list(spec.stage2_algos))
+        global_methods = list(args.algos) if args.algos else [
+            m for m in spec.stage2_algos if m in _discover_methods_from_pickles(global_pkls, list(spec.stage2_algos))
+        ]
         print(f"\n[Consolidate Global | {args.suite}] {len(global_pkls)} pickles, methods={global_methods}")
         global_runs = consolidate_standardized_sweep(
             out_dir=stage2_root,

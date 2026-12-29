@@ -127,8 +127,8 @@ def make_train(base_config):
         reset_rng = jax.random.split(_rng, config["NUM_ENVS"])
         obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(reset_rng, env_params)
         start_obs = obsv
-        last_true_terminal = jnp.zeros(config["NUM_ENVS"], dtype=bool)
-        steps_since_start = jnp.full((config["NUM_ENVS"],), 10_000, dtype=jnp.int32)
+        last_done = jnp.ones(config["NUM_ENVS"], dtype=bool)
+        steps_since_start = jnp.zeros((config["NUM_ENVS"],), dtype=jnp.int32)
         rot_alpha_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
         rot_beta_ema_init = jnp.asarray(0.0, dtype=jnp.float32)
         rot_omega_init = jnp.asarray(0.0 if rot_gate_enabled else 1.0, dtype=jnp.float32)
@@ -138,7 +138,7 @@ def make_train(base_config):
                 train_state,
                 env_state,
                 last_obs,
-                last_true_terminal,
+                last_done,
                 rng,
                 idx,
                 steps_since_start,
@@ -149,7 +149,7 @@ def make_train(base_config):
 
             # 1. COLLECT TRAJECTORIES
             def _env_step(env_scan_state, unused):
-                train_state, env_state, last_obs, last_true_terminal, rng = env_scan_state
+                train_state, env_state, last_obs, last_done, rng = env_scan_state
 
                 rng, _rng = jax.random.split(rng)
                 if uses_aux:
@@ -169,8 +169,7 @@ def make_train(base_config):
 
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
-                true_terminal = done & ~is_timeout
-                is_start = last_true_terminal
+                is_start = last_done
 
                 transition = Transition(
                     done=done,
@@ -185,10 +184,10 @@ def make_train(base_config):
                     is_timeout=is_timeout,
                     v_aux=v_aux,
                 )
-                return (train_state, env_state, obsv, true_terminal, rng), transition
+                return (train_state, env_state, obsv, done, rng), transition
 
-            env_step_state = (train_state, env_state, last_obs, last_true_terminal, rng)
-            (_, env_state, last_obs, last_true_terminal, rng), traj_batch = jax.lax.scan(
+            env_step_state = (train_state, env_state, last_obs, last_done, rng)
+            (_, env_state, last_obs, last_done, rng), traj_batch = jax.lax.scan(
                 _env_step, env_step_state, None, config["NUM_STEPS"]
             )
 
@@ -431,7 +430,7 @@ def make_train(base_config):
                 train_state,
                 env_state,
                 last_obs,
-                last_true_terminal,
+                last_done,
                 rng,
                 idx + 1,
                 steps_since_start,
@@ -446,7 +445,7 @@ def make_train(base_config):
             train_state,
             env_state,
             obsv,
-            last_true_terminal,
+            last_done,
             _rng,
             1,
             steps_since_start,

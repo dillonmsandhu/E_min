@@ -18,7 +18,7 @@ import jax.numpy as jnp
 from brax_rl.core.brax_critics import (
     CRITIC_LOSS_FNS,
     SPLIT_CRITIC_LOSS_FNS,
-    _compute_episodic_start_trace,
+    _compute_episodic_steps_and_trace,
     bsmc_critic_loss_fn,
     calculate_gae,
     calculate_targets,
@@ -90,7 +90,8 @@ def prepare_geometric_jump_transitions(
     val_T = last_val if last_val is not None else traj_batch.value[-1]
     next_target_T = jnp.where(true_terminal[-1], 0.0, val_T)
     targets_ext = jnp.concatenate([targets, next_target_T[None]], axis=0)
-    targets_jump = jnp.take_along_axis(targets_ext, t_clamped, axis=0)
+    targets_jump_gathered = jnp.take_along_axis(targets_ext, t_clamped, axis=0)
+    targets_jump = jnp.where(truncation, traj_batch.next_value, targets_jump_gathered)
 
     def _gather_obs_leaf(obs_leaf, next_obs_leaf):
         obs_ext = jnp.concatenate([obs_leaf, next_obs_leaf[-1][None]], axis=0)
@@ -120,8 +121,13 @@ def prepare_critic_transitions(
     gamma: float,
     e_lambda: float,
     rng: jax.Array,
+    steps_since_start: jax.Array | None = None,
 ):
     key = critic_type.lower()
+    gl = gamma * e_lambda
+    start_trace, final_steps, all_steps = _compute_episodic_steps_and_trace(
+        traj_batch.done, gl, steps_since_start=steps_since_start
+    )
     if key in [
         "e_lambda", "e_lambda_v_aux", "elambda", "e_geometric",
         "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
@@ -136,9 +142,7 @@ def prepare_critic_transitions(
             rng=rng,
             last_val=last_val,
         )
-        gl = gamma * e_lambda
         tilde_gamma = (gamma * (1.0 - e_lambda)) / jnp.maximum(1.0 - gl, 1e-8)
-        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
         start_weight = 0.25 * tilde_gamma * start_trace
         new_info = {
             **traj_batch.info,
@@ -147,9 +151,15 @@ def prepare_critic_transitions(
             "valid_jump": valid_jump,
             "is_absorbing": is_absorbing,
             "start_weight": start_weight,
+            "steps_since_start": all_steps,
         }
-        return traj_batch._replace(info=new_info)
-    return traj_batch
+        out = traj_batch._replace(info=new_info)
+    else:
+        out = traj_batch
+
+    if steps_since_start is not None:
+        return out, final_steps
+    return out
 
 
 def ppo_actor_loss_fn(actor_params, critic_params, network, traj_batch, gae, config, rng: jax.Array | None = None):

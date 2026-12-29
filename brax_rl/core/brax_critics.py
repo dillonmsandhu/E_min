@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import jax
 import jax.numpy as jnp
 from brax_rl.core.brax_utils import scale_rms
@@ -263,10 +265,10 @@ def prepare_geometric_jump_transitions(
     obs_jump_gathered = jnp.take_along_axis(obs_ext, idx_broadcast, axis=0)
     targets_jump_gathered = jnp.take_along_axis(targets_ext, t_clamped, axis=0)
 
-    # For truncations with K==0, use real_next_obs
+    # For truncations with K==0, use real_next_obs and its continuation value (avoid Ep. 2 targets[t+1] pollution)
     truncation_mask_obs = truncation.reshape(truncation.shape + (1,) * (traj_batch.obs.ndim - 2))
     obs_jump = jnp.where(truncation_mask_obs, traj_batch.next_obs, obs_jump_gathered)
-    targets_jump = targets_jump_gathered
+    targets_jump = jnp.where(truncation, traj_batch.next_value, targets_jump_gathered)
 
     # 7. Valid jump mask:
     # - true terminal: absorbing (handled via is_absorbing)
@@ -282,25 +284,36 @@ def prepare_geometric_jump_transitions(
     return obs_jump, targets_jump, valid_jump, is_absorbing
 
 
-def _compute_episodic_start_trace(is_start: jax.Array, done: jax.Array, gl: float) -> jax.Array:
+def _compute_episodic_steps_and_trace(
+    done: jax.Array,
+    gl: float,
+    steps_since_start: jax.Array | None = None,
+):
     """
-    Computes (gamma * lambda)^k along each trajectory (shape (T, B)), where k is the
-    number of steps elapsed since the last true episode start (is_start=True).
+    Tracks steps elapsed since the last episode start across rollout chunks.
+    Any `done` (true terminal OR timeout) resets the simulator to s_0 ~ mu_0, so k_next = 0.
+    Returns (start_trace, final_steps_since_start, all_steps) where start_trace = (gamma * lambda)^k.
     """
-    is_start_b = is_start > 0.5
-    prev_done = jnp.concatenate([jnp.zeros_like(done[:1] > 0.5), done[:-1] > 0.5], axis=0)
+    done_b = done > 0.5
+    init_k = jnp.zeros(done.shape[1:], dtype=jnp.int32) if steps_since_start is None else steps_since_start
 
-    def _scan_start(prev_trace, step_data):
-        s_t, pd_t = step_data
-        trace_t = jnp.where(s_t, 1.0, jnp.where(pd_t, 0.0, gl * prev_trace))
-        return trace_t, trace_t
+    def _scan_steps(k, d_t):
+        k_next = jnp.where(d_t, 0, k + 1)
+        return k_next, k
 
-    _, start_trace = jax.lax.scan(
-        _scan_start,
-        jnp.zeros(is_start.shape[1:], dtype=jnp.float32),
-        (is_start_b, prev_done),
-        reverse=False,
+    final_steps, all_steps = jax.lax.scan(_scan_steps, init_k, done_b, reverse=False)
+    safe_gl = jnp.clip(gl, 1e-8, 1.0 - 1e-8)
+    start_trace = jnp.where(
+        gl < 1e-6,
+        jnp.where(all_steps == 0, 1.0, 0.0),
+        safe_gl ** all_steps,
     )
+    return start_trace, final_steps, all_steps
+
+
+def _compute_episodic_start_trace(is_start: jax.Array, done: jax.Array, gl: float) -> jax.Array:
+    """Backward-compatible wrapper returning start_trace for a single rollout."""
+    start_trace, _, _ = _compute_episodic_steps_and_trace(done, gl, steps_since_start=None)
     return start_trace
 
 
@@ -312,12 +325,18 @@ def prepare_critic_transitions(
     gamma: float,
     e_lambda: float,
     rng: jax.Array,
+    steps_since_start: jax.Array | None = None,
 ):
     """
-    Attaches jump transition data into traj_batch for E(lambda) critics before PyTree shuffling.
-    For fitted, TD, and E(0) critics, returns traj_batch unmodified (targets and masks are first-class fields).
+    Attaches jump transition data and episodic step counters into traj_batch before PyTree shuffling.
+    Always computes and attaches `steps_since_start` (shape (T, B)) when `steps_since_start` is provided
+    so exact-scan and geometric E(lambda) both preserve exact episodic traces across rollout chunks.
     """
     key = critic_type.lower()
+    gl = gamma * e_lambda
+    start_trace, final_steps, all_steps = _compute_episodic_steps_and_trace(
+        traj_batch.done, gl, steps_since_start=steps_since_start
+    )
     if key in [
         "e_lambda", "e_lambda_v_aux", "elambda", "e_geometric",
         "pre_12_23_e_lambda", "pre_12_23_e_lambda_v_aux",
@@ -332,9 +351,7 @@ def prepare_critic_transitions(
             rng=rng,
             last_val=last_val,
         )
-        gl = gamma * e_lambda
         tilde_gamma = (gamma * (1.0 - e_lambda)) / jnp.maximum(1.0 - gl, 1e-8)
-        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
         start_weight = 0.25 * tilde_gamma * start_trace
         new_info = {
             **traj_batch.info,
@@ -343,10 +360,21 @@ def prepare_critic_transitions(
             "valid_jump": valid_jump,
             "is_absorbing": is_absorbing,
             "start_weight": start_weight,
+            "steps_since_start": all_steps,
         }
-        return traj_batch._replace(info=new_info)
+        out = traj_batch._replace(info=new_info)
+    elif key in [
+        "e_lambda_exact", "pre_12_23_e_lambda_exact",
+        "paper_e_lambda_exact", "paper_anchor_e_lambda_exact",
+    ]:
+        new_info = {**traj_batch.info, "steps_since_start": all_steps}
+        out = traj_batch._replace(info=new_info)
     else:
-        return traj_batch
+        out = traj_batch
+
+    if steps_since_start is not None:
+        return out, final_steps
+    return out
 
 
 def e_lambda_geometric_critic_loss(
@@ -635,11 +663,13 @@ def ppo_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets
     """
     full_params = {"params": {**actor_params, **critic_params}}
     value = network.apply(full_params, traj_batch.obs, method=network.value)
-    vf_clip = config.get("VF_CLIP", config.get("CLIP_EPS", None))
+    vf_clip = config["VF_CLIP"]
+    vf_coef = config["VF_COEF"]
     value_loss = ppo_value_loss(value, targets, value_old=traj_batch.value, vf_clip=vf_clip)
     v_mean = value.mean(-1) if value.ndim > targets.ndim else value
     delta_mag = jnp.abs(targets - v_mean).mean()
-    return value_loss, {"val_loss": value_loss, "delta_mag": delta_mag}
+    scaled_loss = vf_coef * value_loss
+    return scaled_loss, {"val_loss": value_loss, "delta_mag": delta_mag}
 
 
 def td_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
@@ -656,8 +686,9 @@ def td_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, target
     if value.ndim > traj_batch.reward.ndim:
         value = value.squeeze(-1)
 
-    vf_clip = config.get("VF_CLIP", None)
-    gamma = config.get("GAMMA", 0.99)
+    vf_clip = config["VF_CLIP"]
+    vf_coef = config["VF_COEF"]
+    gamma = config["GAMMA"]
     value_head_agg = config.get("VALUE_HEAD_AGG", "mean")
     truncation = getattr(traj_batch, "is_timeout", None)
     if truncation is None and hasattr(traj_batch, "info") and isinstance(traj_batch.info, dict):
@@ -687,7 +718,8 @@ def td_0_critic_loss_fn(critic_params, actor_params, network, traj_batch, target
         d2 = traj_batch.probe_reward + gamma * (1.0 - true_term_2.astype(jnp.float32)) * probe_next_val - value
         metrics["diagnostic_msbe"] = jnp.mean(d1 * d2)
 
-    return value_loss, metrics
+    scaled_loss = vf_coef * value_loss
+    return scaled_loss, metrics
 
 
 def _e_lambda_geometric_critic_loss_fn(
@@ -848,7 +880,8 @@ paper_anchor_e_lambda_geometric_critic_loss_fn = e_lambda_geometric_critic_loss_
 
 
 def _one_step_e_basic_critic_loss_fn(
-    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float
+    critic_params, actor_params, network, traj_batch, targets, config, weight_mc: float, weight_dir: float,
+    use_start_anchor: bool = True,
 ):
     """Shared 1-sample E(0) / BSMC critic loss without auxiliary critic v_aux."""
     full_params = {"params": {**actor_params, **critic_params}}
@@ -877,7 +910,7 @@ def _one_step_e_basic_critic_loss_fn(
             f"Unrecognized E_VARIANT '{config['E_VARIANT']}'. Expected one of ('aux', 'e_aux', 'fwd', 'naive')."
         )
 
-    start_weight = 0.25 * gamma if use_start_anchor else 0.0
+    start_weight = weight_dir if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     diff_sq = jnp.where(true_terminal | is_timeout, e_i ** 2, inner_diff_sq)
@@ -905,7 +938,8 @@ def _one_step_e_critic_loss_fn(
     variant = config["E_VARIANT"].lower()
     if variant in ("naive", "fwd"):
         return _one_step_e_basic_critic_loss_fn(
-            critic_params, actor_params, network, traj_batch, targets, config, weight_mc, weight_dir
+            critic_params, actor_params, network, traj_batch, targets, config, weight_mc, weight_dir,
+            use_start_anchor=use_start_anchor,
         )
     elif variant not in ("aux", "e_aux"):
         raise ValueError(
@@ -942,7 +976,7 @@ def _one_step_e_critic_loss_fn(
         e_phi_j = jnp.where(true_terminal, 0.0, aux_head_j)
         backward_sq = e_aux_backward_surrogate(aux_head_i, e_phi_j, v_j)
 
-    start_weight = 0.25 * gamma if use_start_anchor else 0.0
+    start_weight = weight_dir if use_start_anchor else 0.0
 
     magnitude_loss = weight_mc * jnp.mean(e_i ** 2)
     branch_v_i = (e_i - sg(e_j)) ** 2
@@ -1010,15 +1044,15 @@ paper_anchor_e_0_critic_loss_fn = e_0_critic_loss_fn
 
 
 def bsmc_critic_loss_fn(critic_params, actor_params, network, traj_batch, targets, config):
-    """1-step Bellman-Smoothed Monte Carlo (BSMC) critic loss with surgical v_aux."""
+    """1-step Bellman-Smoothed Monte Carlo (BSMC) critic loss with surgical v_aux (exact 0.25*c_lambda Dirichlet + start anchor)."""
     gamma = config["GAMMA"]
     bsmc_lambda = config["BSMC_LAMBDA"]
     denom = jnp.maximum(1.0 - gamma * bsmc_lambda, 1e-8)
     weight_mc = 0.5 * (1.0 - gamma) / denom
-    weight_dir = 0.5 * (gamma * (1.0 - bsmc_lambda)) / denom
+    weight_dir = 0.25 * (gamma * (1.0 - bsmc_lambda)) / denom
     return _one_step_e_critic_loss_fn(
         critic_params, actor_params, network, traj_batch, targets, config,
-        weight_mc=weight_mc, weight_dir=weight_dir,
+        weight_mc=weight_mc, weight_dir=weight_dir, use_start_anchor=True,
     )
 
 
@@ -1708,26 +1742,42 @@ def _paper_e_lambda_exact_critic_loss_fn(
     fwd_loss = 0.25 * jnp.mean(jnp.square(v - sg(v + delta_lambda)))
 
     # 3. Backward adjoint branch: grad = +0.5 * rot_omega * gamma * (1 - lambda) * (B_u - W_u * e_aux_u) * grad v_u
+    #    Initialize W_0 from persisted steps_since_start[0] so mid-episode chunk boundaries preserve exact diagonal weight.
     e_aux = sg(v_aux - v)
-    prev_boundary_mask = jnp.concatenate(
-        [jnp.zeros_like(boundary_mask[:1]), boundary_mask[:-1]], axis=0
+    safe_gl = jnp.clip(gl, 1e-8, 1.0 - 1e-8)
+    all_steps = (
+        traj_batch.info.get("steps_since_start", None)
+        if isinstance(traj_batch.info, dict) else None
     )
-    prev_e_aux = jnp.concatenate(
-        [jnp.zeros_like(e_aux[:1]), e_aux[:-1]], axis=0
+    if all_steps is not None:
+        k_0 = all_steps[0]
+        start_trace = jnp.where(
+            gl < 1e-6,
+            jnp.where(all_steps == 0, 1.0, 0.0),
+            safe_gl ** all_steps,
+        )
+    else:
+        start_trace, _, all_steps = _compute_episodic_steps_and_trace(traj_batch.done, gl, steps_since_start=None)
+        k_0 = jnp.zeros_like(all_steps[0])
+
+    init_b = jnp.zeros_like(e_aux[0])
+    init_w = jnp.where(
+        gl < 1e-6,
+        jnp.where(k_0 > 0, 1.0, 0.0),
+        (1.0 - safe_gl ** k_0) / jnp.maximum(1.0 - gl, 1e-8),
     )
 
     def _scan_bwd_trace(carry, step_data):
-        b_prev, w_prev = carry
-        m_u, e_prev_u = step_data
-        b_u = m_u * (e_prev_u + gl * b_prev)
-        w_u = m_u * (1.0 + gl * w_prev)
-        return (b_u, w_u), (b_u, w_u)
+        b_u, w_u = carry
+        m_next, e_u = step_data
+        b_next = m_next * (e_u + gl * b_u)
+        w_next = m_next * (1.0 + gl * w_u)
+        return (b_next, w_next), (b_u, w_u)
 
-    init_bw = (jnp.zeros_like(e_aux[0]), jnp.zeros_like(e_aux[0]))
     _, (B_trace, W_trace) = jax.lax.scan(
         _scan_bwd_trace,
-        init_bw,
-        (prev_boundary_mask, prev_e_aux),
+        (init_b, init_w),
+        (boundary_mask, e_aux),
         reverse=False,
         unroll=16,
     )
@@ -1736,7 +1786,6 @@ def _paper_e_lambda_exact_critic_loss_fn(
 
     # 4. Optional episodic start anchor: 0.25 * c_lambda * mean((gamma * lambda)^k * (G_t - v_t)^2)
     if use_start_anchor:
-        start_trace = _compute_episodic_start_trace(traj_batch.is_start, traj_batch.done, gl)
         start_anchor_loss = 0.25 * tilde_gamma * jnp.mean(start_trace * sq_err)
     else:
         start_anchor_loss = 0.0

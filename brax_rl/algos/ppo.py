@@ -117,8 +117,8 @@ def make_train(config):
                 action_dim=env.action_space(env_params).shape[0],
                 activation=net_cfg.get("ACTIVATION", "tanh"),
                 layer_norm=config.get("LAYER_NORM", False),
-                shared_torso=config.get("SHARED_TORSO", True),
-                aux_stop_grad_torso=config.get("AUX_STOP_GRAD_TORSO", False),
+                shared_torso=config["SHARED_TORSO"],
+                aux_stop_grad_torso=config["AUX_STOP_GRAD_TORSO"],
             )
         else:
             network = ActorCritic(
@@ -139,7 +139,8 @@ def make_train(config):
         rng, _rng = jax.random.split(rng)
         reset_rng = jax.random.split(_rng, config["NUM_ENVS"])
         obsv, env_state = env.reset(reset_rng, env_params)
-        last_true_terminal = jnp.zeros(config["NUM_ENVS"], dtype=bool)
+        last_done = jnp.ones(config["NUM_ENVS"], dtype=bool)
+        steps_since_start = jnp.zeros(config["NUM_ENVS"], dtype=jnp.int32)
         rot_gate_enabled = bool(config["ROT_GATE_ENABLED"])
         rot_gate_tau = float(config["ROT_GATE_TAU"])
         rot_gate_ema = float(config["ROT_GATE_EMA"])
@@ -158,11 +159,11 @@ def make_train(config):
 
         # TRAIN LOOP
         def _update_step(runner_state, unused):
-            train_state, env_state, last_obs, last_true_terminal, rng, idx, diag_alpha_ema, diag_beta2_ema, rot_omega = runner_state
+            train_state, env_state, last_obs, last_done, steps_since_start, rng, idx, diag_alpha_ema, diag_beta2_ema, rot_omega = runner_state
 
             # 1. COLLECT TRAJECTORIES
             def _env_step(env_scan_state, unused):
-                train_state, env_state, last_obs, last_true_terminal, rng = env_scan_state
+                train_state, env_state, last_obs, last_done, rng = env_scan_state
 
                 # SELECT ACTION & VALUE
                 rng, _rng = jax.random.split(rng)
@@ -182,8 +183,7 @@ def make_train(config):
 
                 next_obs = info["real_next_obs"]
                 is_timeout = info["is_timeout"]
-                true_terminal = done & ~is_timeout
-                is_start = last_true_terminal
+                is_start = last_done
 
                 transition = Transition(
                     done=done,
@@ -198,10 +198,10 @@ def make_train(config):
                     is_timeout=is_timeout,
                     v_aux=v_aux,
                 )
-                return (train_state, env_state, obsv, true_terminal, rng), transition
+                return (train_state, env_state, obsv, done, rng), transition
 
-            env_step_state = (train_state, env_state, last_obs, last_true_terminal, rng)
-            (_, env_state, last_obs, last_true_terminal, rng), traj_batch = jax.lax.scan(
+            env_step_state = (train_state, env_state, last_obs, last_done, rng)
+            (_, env_state, last_obs, last_done, rng), traj_batch = jax.lax.scan(
                 _env_step, env_step_state, None, config["NUM_STEPS"]
             )
 
@@ -275,9 +275,9 @@ def make_train(config):
                 aux_targets=aux_targets,
             )
 
-            # 3. PREPARE CRITIC TRANSITIONS (e.g. geometric lookahead jumps for E(lambda))
+            # 3. PREPARE CRITIC TRANSITIONS (e.g. geometric lookahead jumps & episodic start traces for E(lambda))
             rng, _rng = jax.random.split(rng)
-            traj_batch = prepare_critic_transitions(
+            traj_batch, steps_since_start = prepare_critic_transitions(
                 critic_type=c_type,
                 traj_batch=traj_batch,
                 targets=targets,
@@ -285,6 +285,7 @@ def make_train(config):
                 gamma=config["GAMMA"],
                 e_lambda=config.get("E_LAMBDA", 0.8),
                 rng=_rng,
+                steps_since_start=steps_since_start,
             )
 
             # 3b. ONLINE CONTRACTION DIAGNOSTICS & ROTATION-GATE MEASUREMENT
@@ -422,7 +423,7 @@ def make_train(config):
             metric.update({k: v.mean() for k, v in combined_loss_info.items()})
             metric.update({
                 k: v.mean() for k, v in traj_batch.info.items()
-                if k not in ["real_next_obs", "obs_jump", "targets_jump", "valid_jump", "is_absorbing"]
+                if k not in ["real_next_obs", "obs_jump", "targets_jump", "valid_jump", "is_absorbing", "start_weight", "steps_since_start"]
                 and hasattr(v, "mean") and v.ndim <= 2
             })
             if log_contraction_diag:
@@ -447,7 +448,8 @@ def make_train(config):
                 train_state,
                 env_state,
                 last_obs,
-                last_true_terminal,
+                last_done,
+                steps_since_start,
                 rng,
                 idx + 1,
                 diag_alpha_ema,
@@ -461,7 +463,8 @@ def make_train(config):
             train_state,
             env_state,
             obsv,
-            last_true_terminal,
+            last_done,
+            steps_since_start,
             _rng,
             1,
             diag_alpha_ema_init,
