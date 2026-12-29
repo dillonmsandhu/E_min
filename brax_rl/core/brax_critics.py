@@ -271,11 +271,12 @@ def prepare_geometric_jump_transitions(
     # 7. Valid jump mask:
     # - true terminal: absorbing (handled via is_absorbing)
     # - truncation: valid iff jumps == 0
-    # - ongoing: valid iff no episode reset occurred between t and target
+    # - ongoing: valid iff no episode reset occurred between t and target AND target <= T (in horizon)
+    in_horizon = target_idx <= T
     valid_jump = jnp.where(
         true_terminal,
         False,
-        jnp.where(truncation, jumps == 0, ~has_reset_between),
+        jnp.where(truncation, jumps == 0, (~has_reset_between) & in_horizon),
     )
 
     return obs_jump, targets_jump, valid_jump, is_absorbing

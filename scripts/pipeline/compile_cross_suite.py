@@ -1683,7 +1683,10 @@ def main() -> None:
 
     rows = load_all_csvs(args.out_root, suites=args.suites, use_paper_anchor_e=args.use_paper_anchor_e)
     agg_exclude = (
-        tuple(s for s in DEFAULT_AGG_EXCLUDE_SUITES if s not in args.suites)
+        tuple(
+            s for s in DEFAULT_AGG_EXCLUDE_SUITES
+            if s not in args.suites or (s == "brax_traj_mb" and "brax" in args.suites)
+        )
         if args.suites
         else DEFAULT_AGG_EXCLUDE_SUITES
     )

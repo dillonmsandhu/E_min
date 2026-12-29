@@ -102,10 +102,11 @@ def prepare_geometric_jump_transitions(
 
     obs_jump = jax.tree_util.tree_map(_gather_obs_leaf, traj_batch.obs, traj_batch.next_obs)
 
+    in_horizon = target_idx <= T
     valid_jump = jnp.where(
         true_terminal,
         False,
-        jnp.where(truncation, jumps == 0, ~has_reset_between),
+        jnp.where(truncation, jumps == 0, (~has_reset_between) & in_horizon),
     )
 
     return obs_jump, targets_jump, valid_jump, is_absorbing
